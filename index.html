@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AeroBooker – Book flights and choose your seat</title>
+    <meta name="description" content="Search flights, pick your seat on the map, pay and get your e-ticket by email.">
+    <link rel="stylesheet" href="landing.css">
+    <link rel="stylesheet" href="shared/theme.css">
+    <script src="shared/ui.js"></script>
+</head>
+<body>
+
+    <header class="navbar">
+        <div class="nav-container">
+            <a class="logo" href="index.html">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>
+                AeroBooker
+            </a>
+            <ul class="nav-menu">
+                <li><a href="#routes">Routes</a></li>
+                <li><a href="#how">How it works</a></li>
+                <li><a href="contact-us/contact.html">Contact</a></li>
+            </ul>
+            <div class="nav-right" id="navAuth">
+                <a class="nav-link" href="Login/login.html">Log in</a>
+                <a class="nav-cta" href="Login/login.html#signup">Sign up</a>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Hero -->
+        <section class="hero">
+            <video class="hero-video" id="heroVideo" muted loop playsinline preload="metadata" aria-hidden="true">
+                <source src="Login/media/background.mp4" type="video/mp4">
+            </video>
+            <div class="hero-shade"></div>
+
+            <div class="hero-inner">
+                <h1>Book your flight and choose your seat</h1>
+                <p class="hero-sub">Search upcoming flights, pick a seat on the cabin map, and get your e-ticket by email.</p>
+            </div>
+
+            <button type="button" class="video-toggle" id="videoToggle" aria-label="Pause background video">
+                <svg class="icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+                <svg class="icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+        </section>
+
+        <!-- Search -->
+        <section class="search-wrap" aria-label="Search flights">
+            <form class="search-card" id="heroSearch" novalidate>
+                <div class="field">
+                    <label for="from">From</label>
+                    <select id="from" required><option value="">Loading airports…</option></select>
+                </div>
+                <button type="button" class="swap-btn" id="swapBtn" aria-label="Swap origin and destination">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>
+                </button>
+                <div class="field">
+                    <label for="to">To</label>
+                    <select id="to" required><option value="">Loading airports…</option></select>
+                </div>
+                <div class="field">
+                    <label for="date">Departure date</label>
+                    <input type="date" id="date" required>
+                </div>
+                <button type="submit" class="search-btn">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    Search flights
+                </button>
+                <p class="form-error" id="searchError" role="alert" hidden></p>
+            </form>
+        </section>
+
+        <!-- Popular routes -->
+        <section class="section" id="routes">
+            <div class="section-inner">
+                <div class="section-head">
+                    <h2>Routes you can book now</h2>
+                    <p>Upcoming flights, with the lowest fare for each route.</p>
+                </div>
+                <div class="routes-grid" id="routesGrid">
+                    <div class="route-card skeleton-card"><div class="skeleton skeleton-block-lg"></div><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line short"></div></div>
+                    <div class="route-card skeleton-card"><div class="skeleton skeleton-block-lg"></div><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line short"></div></div>
+                    <div class="route-card skeleton-card"><div class="skeleton skeleton-block-lg"></div><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line short"></div></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- How it works -->
+        <section class="section alt" id="how">
+            <div class="section-inner">
+                <div class="section-head">
+                    <h2>How booking works</h2>
+                </div>
+                <ol class="steps">
+                    <li>
+                        <span class="step-num">1</span>
+                        <h3>Search a route</h3>
+                        <p>Choose where you fly from, where to, and the date. Filter by cabin class if you want.</p>
+                    </li>
+                    <li>
+                        <span class="step-num">2</span>
+                        <h3>Pick your seat</h3>
+                        <p>See which seats are free on the aircraft and choose the one you want.</p>
+                    </li>
+                    <li>
+                        <span class="step-num">3</span>
+                        <h3>Pay and get your ticket</h3>
+                        <p>Check out and receive your booking confirmation by email. Cancel any time from your profile.</p>
+                    </li>
+                </ol>
+            </div>
+        </section>
+
+        <!-- Account CTA -->
+        <section class="section cta">
+            <div class="section-inner cta-inner">
+                <h2>Create your account to book</h2>
+                <p>Sign up with your email and confirm it from your inbox. It takes about a minute.</p>
+                <a class="cta-btn" href="Login/login.html#signup" id="ctaBtn">Create an account</a>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <span>AeroBooker · a student project at Egypt-Japan University of Science and Technology</span>
+            <span><a href="contact-us/contact.html">Contact us</a></span>
+        </div>
+    </footer>
+
+    <script src="shared/config.js"></script>
+    <script>
+        const params = new URLSearchParams(location.search);
+        const isLoggedIn = !!localStorage.getItem('token');
+
+        // ----- Navbar: logged-in visitors get a dashboard button -----
+        if (isLoggedIn) {
+            document.getElementById('navAuth').innerHTML = '<a class="nav-cta" href="Home/home.html">Go to dashboard</a>';
+            const cta = document.getElementById('ctaBtn');
+            cta.textContent = 'Search flights';
+            cta.href = 'booking/booking.html';
+        }
+
+        // ----- Background video: autoplay unless the user prefers reduced motion, with a pause control -----
+        const video = document.getElementById('heroVideo');
+        const toggle = document.getElementById('videoToggle');
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        function setPlaying(playing) {
+            toggle.classList.toggle('paused', !playing);
+            toggle.setAttribute('aria-label', playing ? 'Pause background video' : 'Play background video');
+        }
+        if (reduceMotion) {
+            setPlaying(false);
+        } else {
+            video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+        }
+        toggle.addEventListener('click', () => {
+            if (video.paused) { video.play(); setPlaying(true); }
+            else { video.pause(); setPlaying(false); }
+        });
+
+        // ----- Search form -----
+        const fromSel = document.getElementById('from');
+        const toSel = document.getElementById('to');
+        const dateInput = document.getElementById('date');
+        const errorEl = document.getElementById('searchError');
+
+        const today = new Date();
+        const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        dateInput.min = iso(today);
+        const nextWeek = new Date(today.getTime() + 7 * 86400000);
+        dateInput.value = iso(nextWeek);
+
+        function fillSelect(select, placeholder, airports) {
+            select.innerHTML = '';
+            const first = document.createElement('option');
+            first.value = '';
+            first.textContent = placeholder;
+            select.appendChild(first);
+            airports.forEach((a) => {
+                const opt = document.createElement('option');
+                opt.value = a.City; // the booking search matches on city
+                opt.textContent = `${a.City} (${a.IATA_Code})`;
+                select.appendChild(opt);
+            });
+        }
+
+        async function loadAirports() {
+            try {
+                const res = await fetch(`${API_BASE_URL}/airports`);
+                const data = await res.json();
+                fillSelect(fromSel, 'Select origin', data.airports);
+                fillSelect(toSel, 'Select destination', data.airports);
+                if (params.get('from')) fromSel.value = params.get('from');
+                if (params.get('to')) toSel.value = params.get('to');
+            } catch (err) {
+                fromSel.innerHTML = toSel.innerHTML = '<option value="">Could not load airports</option>';
+                showError('Could not reach the server. Start the backend and refresh this page.');
+            }
+        }
+
+        function showError(message) {
+            errorEl.textContent = message;
+            errorEl.hidden = false;
+        }
+
+        document.getElementById('swapBtn').addEventListener('click', () => {
+            const a = fromSel.value;
+            fromSel.value = toSel.value;
+            toSel.value = a;
+        });
+
+        // Sends the search to the booking page, via login if needed.
+        function goToSearch(origin, destination, date) {
+            const query = new URLSearchParams({ origin, destination, date }).toString();
+            const target = `booking/booking.html?${query}`;
+            window.location.href = isLoggedIn ? target : `Login/login.html?next=${encodeURIComponent(target)}`;
+        }
+
+        document.getElementById('heroSearch').addEventListener('submit', (e) => {
+            e.preventDefault();
+            errorEl.hidden = true;
+            if (!fromSel.value || !toSel.value) return showError('Choose both an origin and a destination.');
+            if (fromSel.value === toSel.value) return showError('Origin and destination must be different.');
+            if (!dateInput.value) return showError('Choose a departure date.');
+            goToSearch(fromSel.value, toSel.value, dateInput.value);
+        });
+
+        // ----- Routes with upcoming flights -----
+        // Optional photos: add img/<iata>.jpg (lower case) and it shows on the card.
+        function routeCard(route) {
+            const code = route.destCode.toLowerCase();
+            const a = document.createElement('a');
+            a.className = 'route-card';
+            a.href = '#';
+            a.innerHTML = `
+                <div class="route-photo" data-code="${route.destCode.replace(/[^A-Z]/g, '')}" style="--photo: url('img/${code}.jpg')">
+                    <span class="route-codes"></span>
+                </div>
+                <div class="route-body">
+                    <h3></h3>
+                    <p class="route-meta"></p>
+                    <p class="route-price"></p>
+                </div>`;
+            a.querySelector('.route-codes').textContent = `${route.originCode} → ${route.destCode}`;
+            a.querySelector('h3').textContent = `${route.originCity} to ${route.destCity}`;
+            a.querySelector('.route-meta').textContent =
+                `${route.flights} upcoming flight${route.flights === 1 ? '' : 's'} · next on ${route.nextDate}`;
+            a.querySelector('.route-price').textContent = `From $${route.minFare.toFixed(2)}`;
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                goToSearch(route.originCity, route.destCity, route.nextDateIso);
+            });
+            return a;
+        }
+
+        async function loadRoutes() {
+            const grid = document.getElementById('routesGrid');
+            try {
+                const res = await fetch(`${API_BASE_URL}/flights/search`);
+                const data = await res.json();
+
+                const routes = {};
+                data.flights.forEach((f) => {
+                    const key = `${f.Origin_Code}-${f.Destination_Code}`;
+                    const r = routes[key] || (routes[key] = {
+                        originCode: f.Origin_Code, originCity: f.Origin_City,
+                        destCode: f.Destination_Code, destCity: f.Destination_City,
+                        ids: new Set(), minFare: Infinity, next: null
+                    });
+                    r.ids.add(f.FlightID);
+                    r.minFare = Math.min(r.minFare, Number(f.Base_Fare));
+                    const dep = new Date(f.Departure_Time);
+                    if (!r.next || dep < r.next) r.next = dep;
+                });
+
+                const list = Object.values(routes)
+                    .map((r) => ({
+                        ...r,
+                        flights: r.ids.size,
+                        nextDate: r.next.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+                        nextDateIso: iso(r.next)
+                    }))
+                    .sort((a, b) => a.next - b.next)
+                    .slice(0, 6);
+
+                grid.innerHTML = '';
+                if (list.length === 0) {
+                    grid.innerHTML = '<p class="empty">No upcoming flights are scheduled right now.</p>';
+                    return;
+                }
+                list.forEach((r) => grid.appendChild(routeCard(r)));
+            } catch (err) {
+                grid.innerHTML = '<p class="empty">Routes could not be loaded. Start the backend and refresh.</p>';
+            }
+        }
+
+        loadAirports();
+        loadRoutes();
+    </script>
+</body>
+</html>

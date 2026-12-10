@@ -9,6 +9,7 @@
     <script src="../shared/ui.js"></script>
 </head>
 <body>
+    <a href="../index.html" style="position:fixed;top:16px;left:16px;z-index:2000;padding:9px 16px;border-radius:999px;background:rgb(15 23 42 / 0.55);backdrop-filter:blur(6px);color:#fff;font-weight:600;font-size:14px;text-decoration:none;">&larr; Home</a>
     <!-- Video Background -->
     <div class="background">
         <video autoplay muted loop playsinline>
@@ -114,11 +115,28 @@
         const showSignup = document.getElementById('showSignup');
         const showLogin = document.getElementById('showLogin');
 
+        // Where to go after logging in: a search started on the landing page
+        // (?next=booking/booking.html?...), otherwise the dashboard. Only
+        // same-site .html paths are accepted, so this cannot redirect elsewhere.
+        function postLoginTarget() {
+            const next = new URLSearchParams(window.location.search).get('next');
+            if (next && /^[A-Za-z-]+\/[A-Za-z-]+\.html(\?[\w%&=.+-]*)?$/.test(next)) {
+                return '../' + next;
+            }
+            return '../Home/home.html';
+        }
+
         showSignup.addEventListener('click', (e) => {
             e.preventDefault();
             loginFormContainer.classList.add('hidden');
             signupFormContainer.classList.remove('hidden');
         });
+
+        // Landing-page "Sign up" buttons link to login.html#signup
+        if (window.location.hash === '#signup') {
+            loginFormContainer.classList.add('hidden');
+            signupFormContainer.classList.remove('hidden');
+        }
 
         showLogin.addEventListener('click', (e) => {
             e.preventDefault();
@@ -172,7 +190,7 @@
                         localStorage.clear();
                         localStorage.setItem('user', JSON.stringify(data.user));
                         localStorage.setItem('token', data.token);
-                        setTimeout(() => { window.location.href = '../Home/home.html'; }, 800);
+                        setTimeout(() => { window.location.href = postLoginTarget(); }, 800);
                     }
                 } catch (e) {
                     // Network hiccup: keep waiting, try again on the next tick.
@@ -251,7 +269,7 @@
                     
                     // Redirect to home page
                     console.log('🔀 Redirecting to home page...');
-                    window.location.href = '../Home/home.html';
+                    window.location.href = postLoginTarget();
                 } else {
                     // Show error message
                     console.error('❌ Login failed:', data.message);
@@ -359,7 +377,7 @@
                     
                     // Redirect to home page
                     console.log('🔀 Redirecting to home page...');
-                    window.location.href = '../Home/home.html';
+                    window.location.href = postLoginTarget();
                 } else {
                     // Show error message
                     console.error('❌ Signup failed:', data.message);

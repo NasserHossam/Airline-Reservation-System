@@ -78,7 +78,7 @@
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
                             </svg>
-                            <select id="class" required>
+                            <select id="class">
                                 <option value="">All Classes</option>
                                 <option value="Economy">Economy</option>
                                 <option value="Premium Economy">Premium Economy</option>
@@ -535,16 +535,35 @@
         // ============================================
         // INITIALIZE PAGE
         // ============================================
-        document.addEventListener('DOMContentLoaded', () => {
+        // A search started elsewhere (landing page) arrives as ?origin=&destination=&date=&class=
+        function applySearchFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            const origin = params.get('origin');
+            const destination = params.get('destination');
+            const date = params.get('date');
+            const cls = params.get('class');
+
+            if (origin) document.getElementById('fromAirport').value = origin;
+            if (destination) document.getElementById('toAirport').value = destination;
+            if (date) document.getElementById('departureDate').value = date;
+            if (cls) document.getElementById('class').value = cls;
+
+            if (origin && destination && date) {
+                document.getElementById('searchForm').requestSubmit();
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
             console.log('📄 Booking page loaded');
             console.log('🌐 Current URL:', window.location.href);
-            
+
             // Check authentication first
             loadUserInfo();
-            
-            // Load airports from database
-            loadAirports();
-            
+
+            // Load airports from database, then apply any search from the URL
+            await loadAirports();
+            applySearchFromUrl();
+
             console.log('✅ Page initialization complete');
         });
     </script>
