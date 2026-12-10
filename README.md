@@ -19,6 +19,13 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 - Realistic **aircraft cabin seat map** with live availability and multi-seat choice for every flight
 - One payment for the whole trip; every ticket is booked together in a single transaction (if a seat was just taken, nothing is booked)
 - **Boarding passes** with a signed QR code: shown on the ticket page, downloadable as **PDF**, printable, and attached to the confirmation email
+- **Extras**: extra baggage (+10/20/30 kg) and a meal choice per traveller, priced from `Backend/extras.js` and added to the total
+- **Online check-in** from 24 hours before departure until an hour before (`CHECKIN_OPENS_HOURS` changes the 24); the boarding pass shows a Checked in stamp
+- **Change a booking** to another flight on the same route (same class and fare, same seat number when free) from My Bookings
+- **Price calendar**: the search results show the fare for the 3 days either side of your date, click one to search it
+- **Live seat map**: seats other travellers take grey out within seconds, without reloading
+- **Route map** (`map/map.html`): every airport and route with upcoming flights on a world map, each route links to a prefilled search
+- **Email reminders** about 24 hours before departure, and an email when a flight is cancelled or its time changes
 - Booking history for every traveller on the account, cancellation, and profile management with booking stats
 - Booking confirmation email sent to the account holder via SMTP (optional)
 
@@ -26,6 +33,7 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 - Role-protected admin panel
 - Create, update, and delete flights (changing a flight's aircraft rebuilds its seat map, and is blocked once the flight has bookings)
 - View all bookings and users
+- Passenger list per flight (with extras and check-in status), **CSV export**, and a button that **cancels a whole flight**: its bookings are cancelled and refunded and the passengers are emailed. Moving a flight's time or marking it Delayed emails them too
 - Dashboard charts: revenue over 30 days, bookings per route, seats sold on upcoming flights
 
 **Security**
@@ -69,20 +77,20 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
 | Auth | `POST /api/signup`, `POST /api/login`, `POST /api/auth/verify-email`, `POST /api/auth/verification-status`, `POST /api/auth/resend-verification`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` |
 | Contact | `POST /api/contact` |
 | Profile | `GET /api/profile/:userId`, `PUT /api/profile/update`, `PUT /api/profile/change-password`, `GET /api/profile/stats/:userId` |
-| Flights | `GET /api/flights/search`, `GET /api/flights/:flightId/seats`, `GET /api/airports` |
+| Flights | `GET /api/flights/search`, `GET /api/flights/prices` (price calendar), `GET /api/flights/:flightId/seats`, `GET /api/airports`, `GET /api/routes/map`, `GET /api/extras` |
 | Passengers | `POST /api/passengers/create`, `GET /api/passengers/mine`, `GET /api/passengers/by-email/:email` |
-| Bookings | `POST /api/bookings/create-batch` (several tickets, one payment), `POST /api/bookings/create`, `POST /api/bookings/tickets`, `GET /api/bookings/mine`, `GET /api/bookings/:bookingId/boarding-pass` (PDF), `GET /api/bookings/passenger/:passengerId`, `PUT /api/bookings/:bookingId/cancel` |
-| Admin | `/api/admin/flights`, `/api/admin/lookups`, `/api/admin/bookings`, `/api/admin/users`, `/api/admin/analytics` |
+| Bookings | `POST /api/bookings/create-batch` (several tickets, one payment), `POST /api/bookings/create`, `POST /api/bookings/tickets`, `GET /api/bookings/mine`, `GET /api/bookings/:bookingId/boarding-pass` (PDF), `GET /api/bookings/passenger/:passengerId`, `PUT /api/bookings/:bookingId/cancel`, `PUT /api/bookings/:bookingId/check-in`, `GET /api/bookings/:bookingId/alternatives`, `PUT /api/bookings/:bookingId/change` |
+| Admin | `/api/admin/flights`, `/api/admin/lookups`, `/api/admin/bookings`, `/api/admin/users`, `/api/admin/analytics`, `GET /api/admin/flights/:flightId/passengers` (`?format=csv`), `POST /api/admin/flights/:flightId/cancel` |
 
 ## Project Structure
 
 ```
 .
-├── Backend/          # Express API (server.js, mailer.js, boardingPass.js)
+├── Backend/          # Express API (server.js, features.js, extras.js, schema.js, mailer.js, boardingPass.js)
 ├── Database/         # Project.sql (schema + data), Queries.sql
 ├── erd-mapping/      # ERD and relational mapping
 ├── admin/            # Admin panel
-├── Home/ Login/ Profile/ Passenger/ booking/ my-booking/ Payment/ ticket/ contact-us/   # Frontend pages
+├── Home/ Login/ Profile/ Passenger/ booking/ my-booking/ Payment/ ticket/ contact-us/ map/   # Frontend pages
 ├── shared/           # config.js (API base URL), theme.css, ui.js
 ├── img/ tools/       # world map for the route cards and the script that generates it
 ├── index.html        # landing page
@@ -96,6 +104,7 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
 
 1. **Database:** import `Database/Project.sql` into MySQL (the queries file uses a database named `airlines_aid`).
    - Already have an older database? Run `Database/migration_email_verification.sql` once to add the email-verification columns (existing users are marked verified).
+   - Newer features need a few extra columns (check-in, extras, airport positions). The API adds them by itself when it starts; `Database/migration_features.sql` has the same changes if you prefer to run them by hand.
    - The sample flights are dated in the past once time passes. Run `Database/refresh_demo_flights.sql` to move them forward (search and booking only accept flights that have not departed).
 2. **Backend configuration:**
    ```
