@@ -290,6 +290,32 @@
         replayPendingToasts();
     }
 
+    // ---- Expired sessions ----
+    // Login lasts a couple of hours. When the API says the token is no longer valid, tell the
+    // user, clear the saved login and send them to the login page, which brings them back here.
+    const nativeFetch = window.fetch.bind(window);
+    let leaving = false;
+    window.fetch = async function (input, init) {
+        const response = await nativeFetch(input, init);
+        try {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            const isApi = typeof API_BASE_URL !== 'undefined' && url.indexOf(API_BASE_URL) === 0;
+            const hadToken = !!(init && init.headers && JSON.stringify(init.headers).indexOf('Bearer') !== -1);
+            if (isApi && hadToken && !leaving && (response.status === 401 || response.status === 403)) {
+                const body = await response.clone().json().catch(() => null);
+                if (body && /invalid or expired token|access token is required/i.test(body.message || '')) {
+                    leaving = true;
+                    ['token', 'user'].forEach((k) => localStorage.removeItem(k));
+                    if (window.toast) window.toast('Your session expired. Please log in again.', 'info');
+                    const here = location.pathname.replace(/^\//, '') + location.search;
+                    const next = /^[A-Za-z-]+\/[A-Za-z-]+\.html(\?[\w%&=.+-]*)?$/.test(here) ? '?next=' + encodeURIComponent(here) : '';
+                    setTimeout(() => { location.href = '../Login/login.html' + next; }, 1600);
+                }
+            }
+        } catch (e) { /* never break the original request */ }
+        return response;
+    };
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
     } else {
