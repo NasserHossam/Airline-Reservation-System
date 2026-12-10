@@ -232,14 +232,15 @@
         });
 
         // ----- Routes with upcoming flights -----
-        // Optional photos: add img/<iata>.jpg (lower case) and it shows on the card.
+        // Each card shows img/<iata>.svg (made by tools/make-city-art.js). To use a
+        // real photo, save it as img/<iata>.jpg and change .svg to .jpg below.
         function routeCard(route) {
             const code = route.destCode.toLowerCase();
             const a = document.createElement('a');
             a.className = 'route-card';
             a.href = '#';
             a.innerHTML = `
-                <div class="route-photo" data-code="${route.destCode.replace(/[^A-Z]/g, '')}" style="--photo: url('img/${code}.jpg')">
+                <div class="route-photo" data-code="${route.destCode.replace(/[^A-Z]/g, '')}" style="--photo: url('img/${code}.svg') center / cover no-repeat">
                     <span class="route-codes"></span>
                 </div>
                 <div class="route-body">
