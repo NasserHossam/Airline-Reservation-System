@@ -111,7 +111,8 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
    ```
    The API runs on `http://localhost:3000`.
 4. **Open the frontend:** serve the project folder with a static server on the exact address in `FRONTEND_URL` (for example `node dev-server.js` from the project root, which serves `http://127.0.0.1:5500` without caching, then use `http://127.0.0.1:5500`, not `localhost`, or CORS will block requests) and open `index.html` (the landing page). To use a different API address, edit `shared/config.js`.
-5. **Create an admin:** sign up normally, verify the email, then promote the account:
+5. **Open it on a phone (optional):** put the phone on the same Wi-Fi, set `FRONTEND_URL` to your PC's address (for example `http://192.168.1.9:5500`, see `ipconfig`), restart the API and open that address on the phone. Allow ports 3000 and 5500 in Windows Firewall if it cannot connect.
+6. **Create an admin:** sign up normally, verify the email, then promote the account:
    ```sql
    UPDATE User SET Role = 'Admin' WHERE Email = 'you@example.com';
    ```

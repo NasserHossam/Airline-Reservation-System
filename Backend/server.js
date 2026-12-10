@@ -1772,6 +1772,22 @@ app.get('/api/test', (req, res) => {
     res.json({ message: 'Backend is working with airlines_aid database!' });
 });
 
+// Unknown API paths get a JSON 404 instead of Express's HTML page
+app.use('/api', (req, res) => {
+    res.status(404).json({ message: 'Not found' });
+});
+
+// Last-resort error handler: bad JSON bodies, oversized payloads and anything uncaught
+// answer with JSON and never leak a stack trace.
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    if (err instanceof HttpError) return res.status(err.status || 500).json({ message: err.message });
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ message: 'Invalid JSON in request body' });
+    if (err.type === 'entity.too.large') return res.status(413).json({ message: 'Request body is too large' });
+    console.error('Unhandled error:', err);
+    res.status(500).json({ message: 'Something went wrong on the server' });
+});
+
 // Start server
 app.listen(PORT, () => {
     console.log(`Server is running on http://localhost:${PORT}`);
