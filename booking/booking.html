@@ -196,9 +196,9 @@
         // ============================================
         // LOGOUT FUNCTION
         // ============================================
-        function logout() {
+        async function logout() {
             console.log('🚪 Logging out...');
-            if (confirm('Are you sure you want to logout?')) {
+            if (await confirmDialog('Are you sure you want to log out?', { title: 'Log out?', confirmText: 'Log out' })) {
                 localStorage.clear();
                 window.location.href = '../Login/login.html';
             }

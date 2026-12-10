@@ -327,7 +327,7 @@
                     // Show error message
                     console.error('❌ Login failed:', data.message);
                     if (data.code === 'EMAIL_NOT_VERIFIED') {
-                        if (confirm(data.message + '\n\nSend a new verification email to ' + email + '?')) {
+                        if (await confirmDialog(data.message + '\n\nSend a new verification email to ' + email + '?', { title: 'Email not verified', confirmText: 'Send email' })) {
                             try {
                                 const r = await fetch(`${API_BASE_URL}/auth/resend-verification`, {
                                     method: 'POST',

@@ -135,6 +135,68 @@
         return showToast(message, type, ms);
     };
 
+    // ---------- Confirm dialog (replaces window.confirm) ----------
+    // const ok = await confirmDialog('Delete this flight?', { title: 'Delete flight', confirmText: 'Delete', danger: true });
+    window.confirmDialog = function (message, opts) {
+        opts = opts || {};
+        return new Promise(function (resolve) {
+            var previous = document.activeElement;
+            var overlay = document.createElement('div');
+            overlay.className = 'dialog-overlay';
+            var box = document.createElement('div');
+            box.className = 'dialog-box';
+            box.setAttribute('role', 'alertdialog');
+            box.setAttribute('aria-modal', 'true');
+
+            var title = document.createElement('h2');
+            title.textContent = opts.title || 'Are you sure?';
+            title.id = 'dialogTitle';
+            box.setAttribute('aria-labelledby', 'dialogTitle');
+            var text = document.createElement('p');
+            text.textContent = message;
+
+            var actions = document.createElement('div');
+            actions.className = 'dialog-actions';
+            var cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.className = 'dialog-btn dialog-cancel';
+            cancel.textContent = opts.cancelText || 'Cancel';
+            var ok = document.createElement('button');
+            ok.type = 'button';
+            ok.className = 'dialog-btn dialog-ok' + (opts.danger ? ' danger' : '');
+            ok.textContent = opts.confirmText || 'Confirm';
+            actions.appendChild(cancel);
+            actions.appendChild(ok);
+            box.appendChild(title);
+            box.appendChild(text);
+            box.appendChild(actions);
+            overlay.appendChild(box);
+            document.body.appendChild(overlay);
+            requestAnimationFrame(function () { overlay.classList.add('show'); });
+            (opts.danger ? cancel : ok).focus();
+
+            function close(result) {
+                document.removeEventListener('keydown', onKey, true);
+                overlay.classList.remove('show');
+                setTimeout(function () { overlay.remove(); }, 150);
+                if (previous && previous.focus) previous.focus();
+                resolve(result);
+            }
+            function onKey(e) {
+                if (e.key === 'Escape') { e.preventDefault(); close(false); }
+                if (e.key === 'Tab') {
+                    // keep focus inside the dialog
+                    e.preventDefault();
+                    (document.activeElement === ok ? cancel : ok).focus();
+                }
+            }
+            document.addEventListener('keydown', onKey, true);
+            cancel.addEventListener('click', function () { close(false); });
+            ok.addEventListener('click', function () { close(true); });
+            overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) close(false); });
+        });
+    };
+
     window.nativeAlert = window.alert.bind(window);
     window.alert = function (message) {
         var type = guessType(message);

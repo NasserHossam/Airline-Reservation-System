@@ -365,7 +365,7 @@
         }
 
         async function cancelBooking(bookingId) {
-            if (!confirm('Are you sure you want to cancel this booking? This cannot be undone.')) {
+            if (!await confirmDialog('The seat goes back on sale and this cannot be undone.', { title: 'Cancel this booking?', confirmText: 'Cancel booking', cancelText: 'Keep it', danger: true })) {
                 return;
             }
 
@@ -548,8 +548,8 @@
         });
 
         // Logout functionality
-        document.querySelector('.logout-btn').addEventListener('click', () => {
-            if(confirm('Are you sure you want to logout?')) {
+        document.querySelector('.logout-btn').addEventListener('click', async () => {
+            if (await confirmDialog('Are you sure you want to log out?', { title: 'Log out?', confirmText: 'Log out' })) {
                 localStorage.clear();
                 window.location.href = '../Login/login.html';
             }

@@ -206,8 +206,8 @@
             return { 'Authorization': `Bearer ${authToken}`, ...extra };
         }
 
-        document.getElementById('logoutBtn').addEventListener('click', () => {
-            if (confirm('Are you sure you want to logout?')) {
+        document.getElementById('logoutBtn').addEventListener('click', async () => {
+            if (await confirmDialog('Are you sure you want to log out?', { title: 'Log out?', confirmText: 'Log out' })) {
                 localStorage.clear();
                 window.location.href = '../Login/login.html';
             }
@@ -412,7 +412,7 @@
         });
 
         async function deleteFlight(flightId) {
-            if (!confirm('Delete this flight? This cannot be undone.')) return;
+            if (!await confirmDialog('This flight and its seat map will be removed. This cannot be undone.', { title: 'Delete flight?', confirmText: 'Delete', danger: true })) return;
 
             try {
                 const res = await fetch(`${API_BASE_URL}/admin/flights/${flightId}`, {
