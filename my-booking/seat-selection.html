@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AeroBooker - Select Your Seat</title>
+    <title>AeroBooker - Select Your Seats</title>
     <link rel="stylesheet" href="seatselection-style.css">
     <link rel="stylesheet" href="../shared/theme.css">
     <script src="../shared/ui.js"></script>
@@ -12,475 +12,361 @@
     <div class="container">
         <!-- Header -->
         <header class="header">
-            <h1>✈️ Select Your Seat</h1>
-            <a href="../booking/booking.html" class="back-btn">← Back to Search</a>
+            <h1>Choose your seats</h1>
+            <a href="../booking/booking.html" class="back-btn">&larr; Back to search</a>
         </header>
 
-        <!-- Flight Info Card -->
-        <div class="flight-info-card">
-            <div class="flight-route">
-                <h2 id="flightNumber">Loading...</h2>
-                <div class="route-display">
-                    <span id="origin">---</span>
-                    <span class="arrow">→</span>
-                    <span id="destination">---</span>
-                </div>
-            </div>
-            <div class="flight-details">
-                <div class="detail-item">
-                    <span class="label">Date:</span>
-                    <span id="flightDate">---</span>
-                </div>
-                <div class="detail-item">
-                    <span class="label">Departure:</span>
-                    <span id="departureTime">---</span>
-                </div>
-                <div class="detail-item">
-                    <span class="label">Arrival:</span>
-                    <span id="arrivalTime">---</span>
-                </div>
-                <div class="detail-item">
-                    <span class="label">Class:</span>
-                    <span id="ticketClass">---</span>
-                </div>
-                <div class="detail-item">
-                    <span class="label">Price:</span>
-                    <span id="ticketPrice">$---</span>
-                </div>
-                <div class="detail-item">
-                    <span class="label">Aircraft:</span>
-                    <span id="aircraftModel">---</span>
-                </div>
-            </div>
-        </div>
+        <!-- One tab per flight of the trip (outbound / return) -->
+        <div class="leg-tabs" id="legTabs" role="tablist" aria-label="Flights in this trip"></div>
 
-        <!-- Main Content -->
         <div class="main-content">
-            <!-- Seat Map -->
-            <div class="seat-map-container">
-                <h3>Choose Your Seat - <span id="selectedClassName">---</span></h3>
-                
-                <!-- Legend -->
-                <div class="seat-legend">
-                    <div class="legend-item">
-                        <div class="seat-icon available"></div>
-                        <span>Available</span>
+            <!-- Seat map -->
+            <section class="seat-map-card" aria-labelledby="mapTitle">
+                <div class="map-head">
+                    <div>
+                        <h2 id="mapTitle">Cabin</h2>
+                        <p class="map-sub" id="mapSub">Loading seats…</p>
                     </div>
-                    <div class="legend-item">
-                        <div class="seat-icon selected"></div>
-                        <span>Selected</span>
-                    </div>
-                    <div class="legend-item">
-                        <div class="seat-icon booked"></div>
-                        <span>Booked</span>
+                    <div class="seat-legend" aria-label="Seat key">
+                        <span class="legend-item"><i class="seat-chip free"></i>Free</span>
+                        <span class="legend-item"><i class="seat-chip chosen"></i>Yours</span>
+                        <span class="legend-item"><i class="seat-chip taken"></i>Taken</span>
                     </div>
                 </div>
 
-                <!-- Loading Message -->
-                <div id="loadingMessage" class="loading-message">
-                    <p>🔄 Loading seats...</p>
+                <div class="skeleton-card" id="mapLoading">
+                    <div class="skeleton skeleton-line medium"></div>
+                    <div class="skeleton skeleton-line"></div>
+                    <div class="skeleton skeleton-line short"></div>
                 </div>
 
-                <!-- Airplane Layout -->
-                <div class="airplane" id="airplaneLayout" style="display: none;">
-                    <!-- Cockpit -->
-                    <div class="cockpit">
-                        <div class="cockpit-front"></div>
-                    </div>
-
-                    <!-- Seats will be dynamically loaded here -->
-                    <div id="seatsContainer"></div>
-
-                    <!-- Tail -->
-                    <div class="tail">
-                        <div class="tail-section"></div>
+                <div class="plane" id="plane" hidden>
+                    <div class="wing wing-left" aria-hidden="true"></div>
+                    <div class="wing wing-right" aria-hidden="true"></div>
+                    <div class="fuselage">
+                        <div class="cockpit" aria-hidden="true"></div>
+                        <div id="cabins"></div>
+                        <div class="tail-end" aria-hidden="true"></div>
                     </div>
                 </div>
-            </div>
+            </section>
 
-            <!-- Booking Summary Sidebar -->
-            <div class="booking-summary">
-                <h3>Booking Summary</h3>
-                
+            <!-- Summary -->
+            <aside class="booking-summary" aria-label="Your selection">
+                <h3 id="sumFlight">Flight</h3>
+                <p class="sum-route" id="sumRoute"></p>
+                <p class="sum-when" id="sumWhen"></p>
+
                 <div class="summary-section">
-                    <h4>Flight Details</h4>
-                    <p><strong>Flight:</strong> <span id="summaryFlight">---</span></p>
-                    <p><strong>Route:</strong> <span id="summaryRoute">---</span></p>
-                    <p><strong>Date:</strong> <span id="summaryDate">---</span></p>
-                    <p><strong>Time:</strong> <span id="summaryTime">---</span></p>
-                    <p><strong>Aircraft:</strong> <span id="summaryAircraft">---</span></p>
+                    <h4>Seats <span class="count" id="seatCount"></span></h4>
+                    <ul class="chosen-list" id="chosenList"></ul>
                 </div>
 
                 <div class="summary-section">
-                    <h4>Selected Seat</h4>
-                    <div id="selectedSeatDisplay" class="selected-seat-display">
-                        <div class="seat-visual">
-                            <div class="seat-icon empty"></div>
-                        </div>
-                        <p class="no-seat-text">No seat selected</p>
-                    </div>
+                    <h4>Price</h4>
+                    <div class="price-row"><span id="fareLabel">Fare</span><span id="fareValue">-</span></div>
+                    <div class="price-row"><span id="taxLabel">Taxes &amp; fees</span><span id="taxValue">-</span></div>
+                    <div class="price-row total"><span id="totalLabel">Total</span><span id="totalValue">-</span></div>
+                    <p class="price-note" id="priceNote" hidden></p>
                 </div>
 
-                <div class="summary-section">
-                    <h4>Price Breakdown</h4>
-                    <div class="price-row">
-                        <span>Base Fare:</span>
-                        <span id="baseFare">$---</span>
-                    </div>
-                    <div class="price-row">
-                        <span>Taxes & Fees:</span>
-                        <span id="taxes">$25.00</span>
-                    </div>
-                    <div class="price-row total">
-                        <span>Total:</span>
-                        <span id="totalPrice">$---</span>
-                    </div>
-                </div>
-
-                <button id="confirmBtn" class="confirm-btn" disabled>
-                    Select a Seat First
-                </button>
-            </div>
+                <button id="confirmBtn" class="confirm-btn" disabled>Choose your seats</button>
+            </aside>
         </div>
     </div>
 
     <script src="../shared/config.js"></script>
     <script>
-        // ============================================
-        // GLOBAL VARIABLES
-        // ============================================
-        let selectedFlight = null;
-        let selectedSeat = null;
-        let allSeats = [];
-        const TAXES_AND_FEES = 25.00;
+        const TAXES_AND_FEES = 25.00;                 // per ticket; the server recalculates the real price
+        const CLASS_ORDER = ['First Class', 'Business', 'Premium Economy', 'Economy'];
 
-        // ============================================
-        // LOAD FLIGHT DATA - FIXED TO USE LOCALSTORAGE
-        // ============================================
+        let trip = null;            // { passengers, roundTrip, legs: [flight...], seats: [[seat...], ...] }
+        let legIndex = 0;           // leg being edited
+        const seatCache = {};       // flightId -> seats from the API
+
+        // ---------------------------------------------------------------
+        // Start
+        // ---------------------------------------------------------------
         window.addEventListener('DOMContentLoaded', () => {
-            console.log('📄 Seat selection page loaded');
-            console.log('🔍 Checking for flight data...');
-            
-            // Check localStorage (where booking page saves it)
-            const flightData = localStorage.getItem('selectedFlight');
-            
-            console.log('📦 Flight data from localStorage:', flightData ? 'EXISTS' : 'NULL');
-            
-            if (!flightData) {
-                console.error('❌ No flight selected');
-                alert('No flight selected. Redirecting to booking page...');
-                window.location.href = '../booking/booking.html';
+            try { trip = JSON.parse(localStorage.getItem('trip')); } catch (e) { trip = null; }
+            if (!trip || !Array.isArray(trip.legs) || trip.legs.length === 0 || !trip.passengers) {
+                toastAndLeave('Please choose a flight first.');
                 return;
             }
-
-            try {
-                selectedFlight = JSON.parse(flightData);
-                console.log('✅ Flight loaded successfully:', selectedFlight);
-                
-                // Verify flight has required data
-                if (!selectedFlight.flightId) {
-                    console.error('❌ Invalid flight data - missing flightId');
-                    alert('Invalid flight data. Please select a flight again.');
-                    window.location.href = '../booking/booking.html';
-                    return;
-                }
-                
-                displayFlightInfo();
-                loadSeats();
-            } catch (error) {
-                console.error('❌ Error parsing flight data:', error);
-                alert('Error loading flight data. Redirecting to booking page...');
-                window.location.href = '../booking/booking.html';
-            }
+            if (!Array.isArray(trip.seats)) trip.seats = trip.legs.map(() => []);
+            renderTabs();
+            openLeg(0);
         });
 
-        // ============================================
-        // DISPLAY FLIGHT INFORMATION
-        // ============================================
-        function displayFlightInfo() {
-            document.getElementById('flightNumber').textContent = selectedFlight.flightNumber;
-            document.getElementById('origin').textContent = `${selectedFlight.originCity} (${selectedFlight.originCode})`;
-            document.getElementById('destination').textContent = `${selectedFlight.destCity} (${selectedFlight.destCode})`;
-            
-            const flightDate = new Date(selectedFlight.flightDate);
-            const departureTime = new Date(selectedFlight.departureTime);
-            const arrivalTime = new Date(selectedFlight.arrivalTime);
-            
-            document.getElementById('flightDate').textContent = flightDate.toLocaleDateString('en-US', { 
-                weekday: 'short', 
-                month: 'short', 
-                day: 'numeric', 
-                year: 'numeric' 
-            });
-            document.getElementById('departureTime').textContent = departureTime.toLocaleTimeString('en-US', { 
-                hour: '2-digit', 
-                minute: '2-digit' 
-            });
-            document.getElementById('arrivalTime').textContent = arrivalTime.toLocaleTimeString('en-US', { 
-                hour: '2-digit', 
-                minute: '2-digit' 
-            });
-            
-            document.getElementById('ticketClass').textContent = selectedFlight.ticketType;
-            document.getElementById('ticketPrice').textContent = `${parseFloat(selectedFlight.fare).toFixed(2)}`;
-            document.getElementById('aircraftModel').textContent = selectedFlight.aircraftModel || 'Aircraft';
-            document.getElementById('selectedClassName').textContent = selectedFlight.ticketType;
-
-            document.getElementById('summaryFlight').textContent = selectedFlight.flightNumber;
-            document.getElementById('summaryRoute').textContent = `${selectedFlight.originCode} → ${selectedFlight.destCode}`;
-            document.getElementById('summaryDate').textContent = flightDate.toLocaleDateString('en-US', { 
-                month: 'short', 
-                day: 'numeric', 
-                year: 'numeric' 
-            });
-            document.getElementById('summaryTime').textContent = departureTime.toLocaleTimeString('en-US', { 
-                hour: '2-digit', 
-                minute: '2-digit' 
-            });
-            document.getElementById('summaryAircraft').textContent = selectedFlight.aircraftModel || 'Aircraft';
-            
-            const baseFare = parseFloat(selectedFlight.fare);
-            document.getElementById('baseFare').textContent = `${baseFare.toFixed(2)}`;
-            document.getElementById('totalPrice').textContent = `${(baseFare + TAXES_AND_FEES).toFixed(2)}`;
+        function toastAndLeave(message) {
+            alert(message);
+            window.location.href = '../booking/booking.html';
         }
 
-        // ============================================
-        // LOAD SEATS FROM DATABASE
-        // ============================================
-        async function loadSeats() {
+        function saveTrip() { localStorage.setItem('trip', JSON.stringify(trip)); }
+        const fmtDate = (d) => new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+        const fmtTime = (d) => new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+        // ---------------------------------------------------------------
+        // Leg tabs (outbound / return)
+        // ---------------------------------------------------------------
+        function renderTabs() {
+            const box = document.getElementById('legTabs');
+            box.hidden = trip.legs.length < 2;
+            box.innerHTML = '';
+            trip.legs.forEach((leg, i) => {
+                const done = trip.seats[i].length === trip.passengers;
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'leg-tab' + (i === legIndex ? ' active' : '') + (done ? ' done' : '');
+                b.setAttribute('role', 'tab');
+                b.setAttribute('aria-selected', String(i === legIndex));
+                const label = i === 0 ? 'Outbound' : 'Return';
+                b.innerHTML = '<span class="tab-kind"></span><span class="tab-route"></span><span class="tab-count"></span>';
+                b.querySelector('.tab-kind').textContent = label;
+                b.querySelector('.tab-route').textContent = `${leg.originCode} → ${leg.destCode}`;
+                b.querySelector('.tab-count').textContent = done ? 'Seats chosen' : `${trip.seats[i].length} of ${trip.passengers} seats`;
+                b.addEventListener('click', () => openLeg(i));
+                box.appendChild(b);
+            });
+        }
+
+        async function openLeg(i) {
+            legIndex = i;
+            renderTabs();
+            const leg = trip.legs[i];
+
+            document.getElementById('sumFlight').textContent = `${i === 0 ? 'Outbound' : 'Return'} · ${leg.flightNumber}`;
+            document.getElementById('sumRoute').textContent = `${leg.originCity} (${leg.originCode}) → ${leg.destCity} (${leg.destCode})`;
+            document.getElementById('sumWhen').textContent = `${fmtDate(leg.flightDate)} · ${fmtTime(leg.departureTime)} – ${fmtTime(leg.arrivalTime)} · ${leg.aircraftModel || 'Aircraft'}`;
+            document.getElementById('mapTitle').textContent = `${leg.ticketType} cabin`;
+            document.getElementById('mapSub').textContent = `Choose ${trip.passengers} seat${trip.passengers > 1 ? 's' : ''} in ${leg.ticketType}. Other cabins are a different fare.`;
+            document.getElementById('plane').hidden = true;
+            document.getElementById('mapLoading').hidden = false;
+            updateSummary();
+
             try {
-                console.log('🔄 Loading seats from database...');
-                console.log('Flight ID:', selectedFlight.flightId);
-                
-                const response = await fetch(
-                    `${API_BASE_URL}/flights/${selectedFlight.flightId}/seats`
-                );
-                
-                if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
+                if (!seatCache[leg.flightId]) {
+                    const res = await fetch(`${API_BASE_URL}/flights/${leg.flightId}/seats`);
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    seatCache[leg.flightId] = (await res.json()).seats || [];
                 }
-                
-                const data = await response.json();
-                console.log('✅ Seats loaded from database:', data.seats?.length || 0);
+                const seats = seatCache[leg.flightId];
+                // Drop saved seats that were taken in the meantime.
+                const free = new Set(seats.filter(s => !s.Is_Booked).map(s => s.SeatID));
+                trip.seats[i] = trip.seats[i].filter(s => free.has(s.seatId));
+                drawCabins(seats, leg);
+                document.getElementById('mapLoading').hidden = true;
+                document.getElementById('plane').hidden = false;
+                const mine = document.querySelector('.cabin.mine');
+                if (mine) mine.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                renderTabs();
+                updateSummary();
+            } catch (err) {
+                console.error('Could not load seats:', err);
+                document.getElementById('mapLoading').innerHTML = '<p class="map-error">Could not load the seat map. Please refresh the page.</p>';
+            }
+        }
 
-                allSeats = data.seats || [];
-                
-                // Filter seats by selected class
-                const filteredSeats = allSeats.filter(seat => 
-                    seat.Seat_Class === selectedFlight.ticketType
-                );
+        // ---------------------------------------------------------------
+        // Seat map
+        // ---------------------------------------------------------------
+        function splitIntoGroups(rowSeats) {
+            // Where the aisles go: 3-3, 2-2, 3-4-3, 3-3-3 ... depending on the row length.
+            const n = rowSeats.length;
+            let cuts;
+            if (n >= 9) cuts = [3, n - 3];
+            else if (n >= 5) cuts = [Math.floor(n / 2)];
+            else if (n >= 3) cuts = [Math.floor(n / 2)];
+            else cuts = [];
+            const groups = []; let prev = 0;
+            [...cuts, n].forEach(c => { groups.push(rowSeats.slice(prev, c)); prev = c; });
+            return groups.filter(g => g.length);
+        }
 
-                console.log(`🎫 Filtered ${filteredSeats.length} seats for ${selectedFlight.ticketType} class`);
+        function drawCabins(seats, leg) {
+            const byClass = {};
+            seats.forEach(s => { (byClass[s.Seat_Class] = byClass[s.Seat_Class] || []).push(s); });
+            const classes = Object.keys(byClass).sort((a, b) => {
+                const ia = CLASS_ORDER.indexOf(a), ib = CLASS_ORDER.indexOf(b);
+                return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+            });
 
-                if (filteredSeats.length === 0) {
-                    document.getElementById('loadingMessage').innerHTML = 
-                        '<p style="color: #ff6b6b;">❌ No seats available for selected class</p>';
+            const root = document.getElementById('cabins');
+            root.innerHTML = '';
+            const chosenIds = new Set(trip.seats[legIndex].map(s => s.seatId));
+
+            classes.forEach(cls => {
+                const mine = cls === leg.ticketType;
+                const cabin = document.createElement('div');
+                cabin.className = 'cabin' + (mine ? ' mine' : ' locked');
+
+                const title = document.createElement('div');
+                title.className = 'cabin-title';
+                title.textContent = mine ? `${cls} · your fare` : `${cls}`;
+                cabin.appendChild(title);
+                if (!mine) {
+                    const note = document.createElement('div');
+                    note.className = 'cabin-note';
+                    note.textContent = 'Different fare class. Go back to change it.';
+                    cabin.appendChild(note);
+                }
+
+                // header row with the column letters
+                const rows = {};
+                byClass[cls].forEach(s => {
+                    const row = parseInt(s.Seat_Number, 10);
+                    (rows[row] = rows[row] || []).push(s);
+                });
+                const rowNumbers = Object.keys(rows).map(Number).sort((a, b) => a - b);
+                const sample = splitIntoGroups(rows[rowNumbers[0]].sort(bySeatLetter));
+
+                const head = document.createElement('div');
+                head.className = 'seat-row letters';
+                head.appendChild(rowLabel(''));
+                sample.forEach((g, gi) => {
+                    if (gi) head.appendChild(aisle());
+                    const grp = document.createElement('div'); grp.className = 'group';
+                    g.forEach(s => { const l = document.createElement('span'); l.className = 'col-letter'; l.textContent = letterOf(s); grp.appendChild(l); });
+                    head.appendChild(grp);
+                });
+                head.appendChild(rowLabel(''));
+                cabin.appendChild(head);
+
+                rowNumbers.forEach(num => {
+                    const rowSeats = rows[num].sort(bySeatLetter);
+                    const groups = splitIntoGroups(rowSeats);
+                    const row = document.createElement('div');
+                    row.className = 'seat-row';
+                    row.appendChild(rowLabel(num));
+                    groups.forEach((g, gi) => {
+                        if (gi) row.appendChild(aisle());
+                        const grp = document.createElement('div'); grp.className = 'group';
+                        g.forEach((s, si) => {
+                            const isWindow = (gi === 0 && si === 0) || (gi === groups.length - 1 && si === g.length - 1);
+                            const nextToAisle = (si === 0 && gi > 0) || (si === g.length - 1 && gi < groups.length - 1);
+                            grp.appendChild(seatButton(s, mine, chosenIds, isWindow ? 'Window' : nextToAisle ? 'Aisle' : 'Middle'));
+                        });
+                        row.appendChild(grp);
+                    });
+                    row.appendChild(rowLabel(num));
+                    cabin.appendChild(row);
+                });
+                root.appendChild(cabin);
+            });
+        }
+
+        const letterOf = (s) => String(s.Seat_Number).replace(/[0-9]/g, '');
+        const bySeatLetter = (a, b) => letterOf(a).localeCompare(letterOf(b));
+        function rowLabel(text) { const d = document.createElement('div'); d.className = 'row-number'; d.textContent = text; return d; }
+        function aisle() { const d = document.createElement('div'); d.className = 'aisle'; d.setAttribute('aria-hidden', 'true'); return d; }
+
+        function seatButton(s, selectable, chosenIds, position) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            const taken = s.Is_Booked === 1;
+            const chosen = chosenIds.has(s.SeatID);
+            b.className = 'seat' + (taken ? ' taken' : '') + (chosen ? ' chosen' : '');
+            b.dataset.id = s.SeatID;
+            b.dataset.number = s.Seat_Number;
+            b.dataset.cls = s.Seat_Class;
+            b.dataset.position = position;
+            b.disabled = taken || !selectable;
+            b.setAttribute('aria-pressed', String(chosen));
+            b.setAttribute('aria-label', `Seat ${s.Seat_Number}, ${position.toLowerCase()}, ${taken ? 'taken' : 'free'}`);
+            b.title = `${s.Seat_Number} · ${position}${taken ? ' · taken' : ''}`;
+            b.innerHTML = '<span class="seat-back"></span><span class="seat-tag"></span>';
+            if (chosen) b.querySelector('.seat-tag').textContent = String(trip.seats[legIndex].findIndex(x => x.seatId === s.SeatID) + 1);
+            if (!taken && selectable) b.addEventListener('click', () => toggleSeat(b));
+            return b;
+        }
+
+        function toggleSeat(button) {
+            const list = trip.seats[legIndex];
+            const id = parseInt(button.dataset.id, 10);
+            const at = list.findIndex(s => s.seatId === id);
+
+            if (at >= 0) {
+                list.splice(at, 1);
+            } else {
+                if (list.length >= trip.passengers) {
+                    toast(`You already chose ${trip.passengers} seat${trip.passengers > 1 ? 's' : ''}. Click a chosen seat to free it first.`, 'info');
                     return;
                 }
-
-                displaySeats(filteredSeats);
-                
-                document.getElementById('loadingMessage').style.display = 'none';
-                document.getElementById('airplaneLayout').style.display = 'block';
-                
-            } catch (error) {
-                console.error('❌ Error loading seats:', error);
-                alert('Error loading seats from database. Please check console.');
-                document.getElementById('loadingMessage').innerHTML = 
-                    '<p style="color: red;">❌ Error loading seats. Please check console.</p>';
+                list.push({ seatId: id, seatNumber: button.dataset.number, seatClass: button.dataset.cls, position: button.dataset.position });
             }
+            // refresh the numbers on the chosen seats
+            document.querySelectorAll('.seat').forEach(el => {
+                const i = list.findIndex(s => s.seatId === parseInt(el.dataset.id, 10));
+                el.classList.toggle('chosen', i >= 0);
+                el.setAttribute('aria-pressed', String(i >= 0));
+                el.querySelector('.seat-tag').textContent = i >= 0 ? String(i + 1) : '';
+            });
+            saveTrip();
+            renderTabs();
+            updateSummary();
         }
 
-        // ============================================
-        // DISPLAY SEATS
-        // ============================================
-        function displaySeats(seats) {
-            const container = document.getElementById('seatsContainer');
-            
-            // Group seats by row
-            const seatsByRow = {};
-            seats.forEach(seat => {
-                const row = seat.Seat_Number.replace(/[A-Z]/g, '');
-                if (!seatsByRow[row]) {
-                    seatsByRow[row] = [];
+        // ---------------------------------------------------------------
+        // Summary + continue
+        // ---------------------------------------------------------------
+        function money(n) { return '$' + n.toFixed(2); }
+
+        function updateSummary() {
+            const n = trip.passengers;
+            const leg = trip.legs[legIndex];
+            const list = trip.seats[legIndex];
+            const fare = parseFloat(leg.fare);
+
+            document.getElementById('seatCount').textContent = `${list.length} of ${n}`;
+            const ul = document.getElementById('chosenList');
+            ul.innerHTML = '';
+            for (let i = 0; i < n; i++) {
+                const li = document.createElement('li');
+                if (list[i]) {
+                    li.innerHTML = '<span class="who"></span><span class="what"></span>';
+                    li.querySelector('.who').textContent = `Passenger ${i + 1}`;
+                    li.querySelector('.what').textContent = `${list[i].seatNumber} · ${list[i].position || list[i].seatClass}`;
+                } else {
+                    li.className = 'empty';
+                    li.innerHTML = '<span class="who"></span><span class="what">Pick a seat</span>';
+                    li.querySelector('.who').textContent = `Passenger ${i + 1}`;
                 }
-                seatsByRow[row].push(seat);
-            });
-
-            // Sort rows numerically
-            const sortedRows = Object.keys(seatsByRow).sort((a, b) => parseInt(a) - parseInt(b));
-
-            // Determine aisle position based on number of seats per row
-            const firstRow = seatsByRow[sortedRows[0]];
-            const seatsPerRow = firstRow.length;
-            let aisleAfter = Math.floor(seatsPerRow / 2);
-
-            // Create section
-            const section = document.createElement('div');
-            section.className = 'class-section';
-            section.innerHTML = `
-                <div class="section-label">${escapeHtml(selectedFlight.ticketType)} Class</div>
-                <div class="seats-grid" id="seatsGrid"></div>
-            `;
-            
-            container.appendChild(section);
-            const seatsGrid = document.getElementById('seatsGrid');
-
-            // Display each row
-            sortedRows.forEach(row => {
-                const rowSeats = seatsByRow[row].sort((a, b) => 
-                    a.Seat_Number.localeCompare(b.Seat_Number)
-                );
-
-                const rowDiv = document.createElement('div');
-                rowDiv.className = 'seat-row';
-                
-                let rowHTML = `<div class="row-number">${row}</div><div class="seat-columns">`;
-
-                rowSeats.forEach((seat, index) => {
-                    const isBooked = seat.Is_Booked === 1;
-                    const statusClass = isBooked ? 'booked' : 'available';
-                    
-                    // Add aisle space
-                    if (index === aisleAfter) {
-                        rowHTML += '<div class="aisle"></div>';
-                    }
-                    
-                    const letter = seat.Seat_Number.match(/[A-Z]+/)[0];
-                    
-                    rowHTML += `
-                        <div class="seat ${statusClass}" 
-                             data-seat-id="${seat.SeatID}"
-                             data-seat-number="${escapeHtml(seat.Seat_Number)}"
-                             data-seat-class="${escapeHtml(seat.Seat_Class)}"
-                             ${isBooked ? 'data-booked="true"' : ''}>
-                            <div class="seat-label">${letter}</div>
-                        </div>
-                    `;
-                });
-
-                rowHTML += '</div>';
-                rowDiv.innerHTML = rowHTML;
-                seatsGrid.appendChild(rowDiv);
-            });
-
-            console.log(`✅ Displayed ${seats.length} seats in ${sortedRows.length} rows`);
-            
-            // Attach event listeners after seats are rendered
-            attachSeatEventListeners();
-        }
-
-        // ============================================
-        // ATTACH EVENT LISTENERS TO SEATS
-        // ============================================
-        function attachSeatEventListeners() {
-            const seatElements = document.querySelectorAll('.seat');
-            console.log(`🔘 Attaching listeners to ${seatElements.length} seats`);
-            
-            seatElements.forEach(seatElement => {
-                seatElement.addEventListener('click', function() {
-                    const seatId = this.getAttribute('data-seat-id');
-                    const seatNumber = this.getAttribute('data-seat-number');
-                    const seatClass = this.getAttribute('data-seat-class');
-                    const isBooked = this.hasAttribute('data-booked');
-                    
-                    selectSeat(seatId, seatNumber, seatClass, isBooked);
-                });
-            });
-        }
-
-        // ============================================
-        // SELECT A SEAT
-        // ============================================
-        function selectSeat(seatId, seatNumber, seatClass, isBooked) {
-            if (isBooked) {
-                console.log('❌ Seat is already booked');
-                return;
+                ul.appendChild(li);
             }
 
-            if (!seatId || seatId === 'null') {
-                console.log('❌ Invalid seat');
-                alert('This seat is not available.');
-                return;
-            }
+            // Whole trip price, all legs
+            const legs = trip.legs.length;
+            let fares = 0;
+            trip.legs.forEach(l => { fares += parseFloat(l.fare) * n; });
+            const taxes = TAXES_AND_FEES * n * legs;
+            document.getElementById('fareLabel').textContent = `Fares (${n} × ${legs === 2 ? 'round trip' : 'one way'})`;
+            document.getElementById('fareValue').textContent = money(fares);
+            document.getElementById('taxLabel').textContent = 'Taxes & fees';
+            document.getElementById('taxValue').textContent = money(taxes);
+            document.getElementById('totalValue').textContent = money(fares + taxes);
+            const note = document.getElementById('priceNote');
+            note.hidden = legs < 2 && n < 2;
+            note.textContent = `Price for all ${n} passenger${n > 1 ? 's' : ''} and ${legs} flight${legs > 1 ? 's' : ''}.`;
 
-            console.log('🪑 Seat selected:', { seatId, seatNumber, seatClass });
-
-            // Remove previous selection
-            document.querySelectorAll('.seat.selected').forEach(seat => {
-                seat.classList.remove('selected');
-                seat.classList.add('available');
-            });
-
-            // Add selection to clicked seat
-            const seatElement = document.querySelector(`[data-seat-id="${seatId}"]`);
-            seatElement.classList.remove('available');
-            seatElement.classList.add('selected');
-
-            selectedSeat = { seatId, seatNumber, seatClass };
-            updateBookingSummary();
+            const btn = document.getElementById('confirmBtn');
+            const complete = list.length === n;
+            const allDone = trip.seats.every(s => s.length === n);
+            btn.disabled = !complete;
+            if (!complete) btn.textContent = `Choose ${n - list.length} more seat${n - list.length > 1 ? 's' : ''}`;
+            else if (!allDone) btn.textContent = `Next: choose ${legIndex === 0 ? 'return' : 'outbound'} seats`;
+            else btn.textContent = 'Continue to passenger details';
         }
 
-        // ============================================
-        // UPDATE BOOKING SUMMARY
-        // ============================================
-        function updateBookingSummary() {
-            const display = document.getElementById('selectedSeatDisplay');
-            const confirmBtn = document.getElementById('confirmBtn');
-
-            if (selectedSeat) {
-                display.innerHTML = `
-                    <div class="seat-visual">
-                        <div class="seat-icon selected"></div>
-                    </div>
-                    <p><strong>Seat ${escapeHtml(selectedSeat.seatNumber)}</strong></p>
-                    <p class="seat-class">${escapeHtml(selectedSeat.seatClass)} Class</p>
-                `;
-
-                confirmBtn.disabled = false;
-                confirmBtn.textContent = 'Continue to Passenger Details';
-            } else {
-                display.innerHTML = `
-                    <div class="seat-visual">
-                        <div class="seat-icon empty"></div>
-                    </div>
-                    <p class="no-seat-text">No seat selected</p>
-                `;
-
-                confirmBtn.disabled = true;
-                confirmBtn.textContent = 'Select a Seat First';
-            }
-        }
-
-        // ============================================
-        // CONFIRM BOOKING - FIXED TO USE LOCALSTORAGE
-        // ============================================
         document.getElementById('confirmBtn').addEventListener('click', () => {
-            if (!selectedSeat) {
-                alert('Please select a seat first');
-                return;
-            }
+            const n = trip.passengers;
+            if (trip.seats[legIndex].length !== n) return;
 
-            console.log('✅ Proceeding to passenger details...');
+            const nextOpen = trip.seats.findIndex(s => s.length !== n);
+            if (nextOpen >= 0) { openLeg(nextOpen); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
 
-            // Save to localStorage (consistent with other pages)
-            localStorage.setItem('selectedSeat', JSON.stringify(selectedSeat));
-
-            const bookingData = {
-                flight: selectedFlight,
-                seat: selectedSeat,
-                baseFare: parseFloat(selectedFlight.fare),
-                taxes: TAXES_AND_FEES,
-                total: parseFloat(selectedFlight.fare) + TAXES_AND_FEES
-            };
-            
-            localStorage.setItem('bookingData', JSON.stringify(bookingData));
-
-            console.log('💾 Booking data saved to localStorage');
-            console.log('🔀 Redirecting to passenger details...');
-
-            alert(`Seat ${selectedSeat.seatNumber} selected successfully!\n\nProceeding to passenger details...`);
-            
+            // Everything chosen: hand over to the passenger form.
+            saveTrip();
             window.location.href = '../Passenger/passenger.html';
         });
     </script>
