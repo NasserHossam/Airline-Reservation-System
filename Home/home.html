@@ -20,7 +20,7 @@
                 <li><a href="../Contact Us/contact.html">Contact Us</a></li>
             </ul>
             <div class="nav-right">
-                <a href="../profile/user.html" class="user-info">
+                <a href="../Profile/user.html" class="user-info">
                     <div class="avatar" id="userAvatar">U</div>
                     <span id="userName">Loading...</span>
                 </a>
@@ -101,7 +101,7 @@
             const initials = user.name.split(' ').map(n => n[0]).join('').toUpperCase();
             document.getElementById('userAvatar').textContent = initials;
         } else {
-            window.location.href = '../login/login.html';
+            window.location.href = '../Login/login.html';
         }
 
         // Load dashboard statistics
@@ -221,7 +221,7 @@
         document.querySelector('.logout-btn').addEventListener('click', () => {
             if (confirm('Are you sure you want to logout?')) {
                 localStorage.clear();
-                window.location.href = '../login/login.html';
+                window.location.href = '../Login/login.html';
             }
         });
     </script>

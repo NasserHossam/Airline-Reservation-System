@@ -10,7 +10,7 @@
     <!-- Video Background -->
     <div class="background">
         <video autoplay muted loop playsinline>
-            <source src="media/background.mp4.mp4" type="video/mp4">
+            <source src="media/background.mp4" type="video/mp4">
         </video>
         <div class="overlay"></div>
     </div>
@@ -164,7 +164,7 @@
                         localStorage.clear();
                         localStorage.setItem('user', JSON.stringify(data.user));
                         localStorage.setItem('token', data.token);
-                        setTimeout(() => { window.location.href = '../home/home.html'; }, 800);
+                        setTimeout(() => { window.location.href = '../Home/home.html'; }, 800);
                     }
                 } catch (e) {
                     // Network hiccup: keep waiting, try again on the next tick.
@@ -243,7 +243,7 @@
                     
                     // Redirect to home page
                     console.log('🔀 Redirecting to home page...');
-                    window.location.href = '../home/home.html';
+                    window.location.href = '../Home/home.html';
                 } else {
                     // Show error message
                     console.error('❌ Login failed:', data.message);
@@ -350,7 +350,7 @@
                     
                     // Redirect to home page
                     console.log('🔀 Redirecting to home page...');
-                    window.location.href = '../home/home.html';
+                    window.location.href = '../Home/home.html';
                 } else {
                     // Show error message
                     console.error('❌ Signup failed:', data.message);

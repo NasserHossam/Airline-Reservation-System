@@ -14,13 +14,13 @@
                 ✈️ AeroBooker
             </div>
             <ul class="nav-menu">
-                <li><a href="../home/home.html">Home</a></li>
+                <li><a href="../Home/home.html">Home</a></li>
                 <li><a href="../booking/booking.html" class="active">Book Flight</a></li>
                 <li><a href="../ticket/ticket.html">Ticket</a></li>
                 <li><a href="../Contact Us/contact.html">Contact Us</a></li>
             </ul>
             <div class="nav-right">
-                <a href="../profile/user.html" class="user-info">
+                <a href="../Profile/user.html" class="user-info">
                     <div class="avatar" id="userAvatar">U</div>
                     <span id="userName">Loading...</span>
                 </a>
@@ -146,7 +146,7 @@
             if (!user || !token) {
                 console.warn('⚠️ No authentication found');
                 alert('You are not logged in. Redirecting to login page...');
-                window.location.href = '../login/login.html';
+                window.location.href = '../Login/login.html';
                 return null;
             }
             
@@ -158,7 +158,7 @@
                 console.error('❌ Error parsing user data:', error);
                 alert('Session error. Please login again.');
                 localStorage.clear();
-                window.location.href = '../login/login.html';
+                window.location.href = '../Login/login.html';
                 return null;
             }
         }
@@ -198,7 +198,7 @@
             console.log('🚪 Logging out...');
             if (confirm('Are you sure you want to logout?')) {
                 localStorage.clear();
-                window.location.href = '../login/login.html';
+                window.location.href = '../Login/login.html';
             }
         }
 

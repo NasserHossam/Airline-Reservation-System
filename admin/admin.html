@@ -14,7 +14,7 @@
                 <span> ✈️ AeroBooker <span class="admin-tag">Admin</span></span>
             </div>
             <ul class="nav-menu">
-                <li><a href="../home/home.html">Home</a></li>
+                <li><a href="../Home/home.html">Home</a></li>
                 <li><a href="../Profile/user.html">My Profile</a></li>
             </ul>
             <div class="nav-right">
@@ -191,10 +191,10 @@
 
         // Guard: only logged-in Admins may view this page.
         if (!user || !user.id || !authToken) {
-            window.location.href = '../login/login.html';
+            window.location.href = '../Login/login.html';
         } else if (user.role !== 'Admin') {
             alert('Admin access required.');
-            window.location.href = '../home/home.html';
+            window.location.href = '../Home/home.html';
         }
 
         document.getElementById('navUserName').textContent = user.name;
@@ -206,9 +206,8 @@
 
         document.getElementById('logoutBtn').addEventListener('click', () => {
             if (confirm('Are you sure you want to logout?')) {
-                localStorage.removeItem('user');
-                localStorage.removeItem('token');
-                window.location.href = '../login/login.html';
+                localStorage.clear();
+                window.location.href = '../Login/login.html';
             }
         });
 

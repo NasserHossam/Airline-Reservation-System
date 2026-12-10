@@ -14,7 +14,7 @@
                 <span> ✈️ AeroBooker</span>
             </div>
             <ul class="nav-menu">
-                <li><a href="../home/home.html">Home</a></li>
+                <li><a href="../Home/home.html">Home</a></li>
                 <li><a href="../booking/booking.html">Book Flight</a></li>
                 <li><a href="../ticket/ticket.html">Ticket</a></li>
                 <li><a href="../Contact Us/contact.html">Contact Us</a></li>
@@ -203,7 +203,7 @@
 
         // Check if user is logged in
         if (!user || !user.id || !authToken) {
-            window.location.href = '../login/login.html';
+            window.location.href = '../Login/login.html';
         }
 
         if (user.role === 'Admin') {
@@ -304,7 +304,7 @@
         // ==================== MY BOOKINGS ====================
         // Bookings are tied to a PassengerID, not the UserID — a passenger
         // record only exists once the user completes their first booking
-        // flow (see Passenger/passanger.html), so "no passenger yet" is a
+        // flow (see Passenger/passenger.html), so "no passenger yet" is a
         // normal, expected state for a brand-new account.
         async function loadMyBookings() {
             const listEl = document.getElementById('bookingsList');
@@ -548,9 +548,8 @@
         // Logout functionality
         document.querySelector('.logout-btn').addEventListener('click', () => {
             if(confirm('Are you sure you want to logout?')) {
-                localStorage.removeItem('user');
-                localStorage.removeItem('token');
-                window.location.href = '../login/login.html';
+                localStorage.clear();
+                window.location.href = '../Login/login.html';
             }
         });
     </script>

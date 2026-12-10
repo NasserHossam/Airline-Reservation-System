@@ -14,7 +14,7 @@
                 <h1>✈️ Booking Confirmed</h1>
                 <p class="user-greeting" id="userGreeting">Welcome back!</p>
             </div>
-            <a href="../home/home.html" class="back-btn">← Back to Home</a>
+            <a href="../Home/home.html" class="back-btn">← Back to Home</a>
         </header>
 
         <!-- Success Message -->
@@ -284,7 +284,7 @@
             if (!userData || !token) {
                 console.error('❌ User not authenticated');
                 alert('You are not logged in. Redirecting to login page...');
-                window.location.href = '../login/login.html';
+                window.location.href = '../Login/login.html';
                 return null;
             }
             
@@ -296,7 +296,7 @@
                 console.error('❌ Error parsing user data:', error);
                 alert('Session error. Please login again.');
                 localStorage.clear();
-                window.location.href = '../login/login.html';
+                window.location.href = '../Login/login.html';
                 return null;
             }
         }
@@ -353,7 +353,7 @@
             if (!bookingConfirmation && !passengerData) {
                 console.error('❌ No booking data found');
                 alert('No booking data found. Redirecting to home page...');
-                window.location.href = '../home/home.html';
+                window.location.href = '../Home/home.html';
                 return;
             }
 
