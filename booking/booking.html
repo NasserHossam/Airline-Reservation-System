@@ -307,6 +307,12 @@
                 return;
             }
             
+            // Show placeholder cards while the search runs
+            const resultsEl = document.getElementById('resultsSection');
+            resultsEl.style.display = 'block';
+            document.getElementById('resultsCount').textContent = '';
+            document.getElementById('flightResults').innerHTML = '<div class="skeleton-card"><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div>';
+
             // Disable button and show loading
             searchBtn.disabled = true;
             searchBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle></svg> Searching...';
@@ -345,6 +351,7 @@
                 
             } catch (error) {
                 console.error('❌ Search error:', error);
+                document.getElementById('resultsSection').style.display = 'none';
                 showError('Connection error. Please make sure your server is running.');
             } finally {
                 // Re-enable button

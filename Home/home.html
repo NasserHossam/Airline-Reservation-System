@@ -76,7 +76,7 @@
                 <button class="view-all-btn" onclick="window.location.href='../booking/booking.html'">View All Flights</button>
             </div>
             <div class="flights-grid" id="availableFlights">
-                <div class="loading-spinner">Loading flights...</div>
+                <div class="skeleton-card"><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div>
             </div>
         </section>
 
@@ -126,8 +126,8 @@
         // Load available flights
         async function loadAvailableFlights() {
             try {
-                const today = new Date().toISOString().split('T')[0];
-                const response = await fetch(`${API_BASE_URL}/flights/search?date=${today}`);
+                // The search route only returns flights that have not departed yet
+                const response = await fetch(`${API_BASE_URL}/flights/search`);
                 const data = await response.json();
                 console.log(data)
 
@@ -136,7 +136,7 @@
                 flightsGrid.innerHTML = "";
 
                 if (data.flights.length === 0) {
-                    flightsGrid.innerHTML = '<p class="no-data">No flights today.</p>';
+                    flightsGrid.innerHTML = '<p class="no-data">No upcoming flights are scheduled.</p>';
                     return;
                 }
 
