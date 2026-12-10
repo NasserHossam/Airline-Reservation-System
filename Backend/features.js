@@ -59,6 +59,88 @@ function registerFeatureRoutes(app, deps) {
     }));
 
     // ---------------------------------------------------------------------------
+    // Change a booking to another flight on the same route (same class, same fare)
+    // ---------------------------------------------------------------------------
+    app.get('/api/bookings/:bookingId/alternatives', authenticateToken, wrap(async (req, res) => {
+        const bookingId = parseInt(req.params.bookingId, 10);
+        if (!Number.isInteger(bookingId)) throw new HttpError(400, 'Invalid booking ID');
+        const b = await ownedBooking(pdb, bookingId, req.user);
+        if (b.Booking_Status !== 'Confirmed') throw new HttpError(400, 'Only a confirmed booking can be changed');
+
+        const [rows] = await pdb.query(
+            `SELECT f.FlightID, f.Flight_Number, f.Flight_Date, f.Departure_Time, f.Arrival_Time,
+                    (SELECT COUNT(*) FROM Seat s
+                     WHERE s.AircraftID = f.AircraftID AND s.Seat_Class = tt.Type_Name
+                       AND NOT EXISTS (SELECT 1 FROM Flight_Seat fl WHERE fl.FlightID = f.FlightID AND fl.SeatID = s.SeatID AND fl.Is_Booked = 1)
+                    ) AS Free_Seats
+             FROM Flight f
+             INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+             INNER JOIN Ticket_Type tt ON tt.TicketTypeID = ?
+             WHERE f.RouteID = ? AND f.FlightID <> ? AND fs.Status_Name = 'Scheduled' AND f.Departure_Time > NOW()
+             HAVING Free_Seats > 0
+             ORDER BY f.Departure_Time LIMIT 30`,
+            [b.TicketTypeID, b.RouteID, b.FlightID]
+        );
+        res.json({ flights: rows });
+    }));
+
+    app.put('/api/bookings/:bookingId/change', authenticateToken, wrap(async (req, res) => {
+        const bookingId = parseInt(req.params.bookingId, 10);
+        const newFlightId = parseInt(req.body && req.body.flightId, 10);
+        if (!Number.isInteger(bookingId) || !Number.isInteger(newFlightId)) throw new HttpError(400, 'Invalid booking or flight');
+
+        let conn;
+        try {
+            conn = await pdb.getConnection();
+            await conn.beginTransaction();
+            const b = await ownedBooking(conn, bookingId, req.user, true);
+            if (b.Booking_Status !== 'Confirmed') throw new HttpError(400, 'Only a confirmed booking can be changed');
+            if (b.Checked_In) throw new HttpError(400, 'You are checked in. Cancel the booking instead of changing it.');
+            if (new Date(b.Departure_Time) <= new Date()) throw new HttpError(400, 'This flight has already departed');
+            if (newFlightId === b.FlightID) throw new HttpError(400, 'Pick a different flight');
+
+            const [target] = await conn.query(
+                `SELECT f.AircraftID, f.Departure_Time, f.RouteID, fs.Status_Name
+                 FROM Flight f INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID WHERE f.FlightID = ?`, [newFlightId]);
+            if (target.length === 0) throw new HttpError(404, 'Flight not found');
+            if (target[0].RouteID !== b.RouteID) throw new HttpError(400, 'You can only move to a flight on the same route');
+            if (target[0].Status_Name !== 'Scheduled' || new Date(target[0].Departure_Time) <= new Date()) {
+                throw new HttpError(400, 'That flight is not open for booking');
+            }
+
+            const [cur] = await conn.query('SELECT bs.SeatID, s.Seat_Number, s.Seat_Class FROM Booking_Seat bs INNER JOIN Seat s ON bs.SeatID = s.SeatID WHERE bs.BookingID = ?', [bookingId]);
+            if (cur.length === 0) throw new HttpError(400, 'This booking has no seat to move');
+
+            // Same seat number if it is free on the new aircraft, otherwise the first free seat of the same class
+            const [candidates] = await conn.query(
+                `SELECT s.SeatID, s.Seat_Number FROM Seat s
+                 WHERE s.AircraftID = ? AND s.Seat_Class = ?
+                 ORDER BY (s.Seat_Number = ?) DESC, s.SeatID`, [target[0].AircraftID, cur[0].Seat_Class, cur[0].Seat_Number]);
+            let chosen = null;
+            for (const c of candidates) {
+                await conn.query('INSERT IGNORE INTO Flight_Seat (FlightID, SeatID, Is_Booked) VALUES (?, ?, 0)', [newFlightId, c.SeatID]);
+                const [lock] = await conn.query('SELECT Is_Booked FROM Flight_Seat WHERE FlightID = ? AND SeatID = ? FOR UPDATE', [newFlightId, c.SeatID]);
+                if (!lock[0].Is_Booked) { chosen = c; break; }
+            }
+            if (!chosen) throw new HttpError(409, `No ${cur[0].Seat_Class} seats are left on that flight`);
+
+            await conn.query('UPDATE Flight_Seat SET Is_Booked = 1 WHERE FlightID = ? AND SeatID = ?', [newFlightId, chosen.SeatID]);
+            await conn.query('UPDATE Flight_Seat SET Is_Booked = 0 WHERE FlightID = ? AND SeatID = ?', [b.FlightID, cur[0].SeatID]);
+            await conn.query('UPDATE Booking_Seat SET SeatID = ? WHERE BookingID = ?', [chosen.SeatID, bookingId]);
+            await conn.query('UPDATE Booking SET FlightID = ?, Reminder_Sent = 0 WHERE BookingID = ?', [newFlightId, bookingId]);
+            await conn.commit();
+
+            const [ticket] = await loadTickets(pdb, [bookingId]);
+            res.json({ message: `Moved to ${ticket.Flight_Number}, seat ${chosen.Seat_Number}.`, booking: ticket });
+        } catch (err) {
+            if (conn) await conn.rollback().catch(() => {});
+            throw err;
+        } finally {
+            if (conn) conn.release();
+        }
+    }));
+
+    // ---------------------------------------------------------------------------
     // Flights: cancel everything on a flight, tell the passengers
     // ---------------------------------------------------------------------------
 

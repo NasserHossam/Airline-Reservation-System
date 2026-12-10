@@ -344,11 +344,51 @@
                             </p>
                         </div>
                         <div class="booking-actions">
-                            ${canCancel ? `<a class="btn-pass" href="../ticket/ticket.html?ids=${b.BookingID}">Boarding pass</a><button class="btn-cancel-booking" onclick="cancelBooking(${b.BookingID})">Cancel Booking</button>` : ''}
+                            ${canCancel ? `<a class="btn-pass" href="../ticket/ticket.html?ids=${b.BookingID}">Boarding pass</a>${b.Booking_Status === 'Confirmed' && !Number(b.Checked_In) ? `<button class="btn-pass btn-change" type="button" onclick="changeBooking(${b.BookingID})">Change flight</button>` : ''}<button class="btn-cancel-booking" onclick="cancelBooking(${b.BookingID})">Cancel Booking</button>` : ''}
                         </div>
                     </div>
                 `;
             }).join('');
+        }
+
+        // ==================== CHANGE FLIGHT ====================
+        function closeChange() { const o = document.getElementById('changeOverlay'); if (o) o.remove(); }
+
+        async function changeBooking(bookingId) {
+            closeChange();
+            const overlay = document.createElement('div');
+            overlay.id = 'changeOverlay'; overlay.className = 'change-overlay';
+            overlay.innerHTML = '<div class="change-box" role="dialog" aria-modal="true" aria-labelledby="chTitle"><h3 id="chTitle">Change your flight</h3><p class="ch-sub">Pick another flight on the same route. Your class and fare stay the same, and we move you to the same seat number if it is free.</p><div id="chList" class="ch-list">Loading…</div><div class="ch-actions"><button type="button" class="btn-pass" id="chClose">Close</button></div></div>';
+            document.body.appendChild(overlay);
+            overlay.addEventListener('click', e => { if (e.target === overlay) closeChange(); });
+            overlay.querySelector('#chClose').addEventListener('click', closeChange);
+            const list = overlay.querySelector('#chList');
+            try {
+                const res = await fetch(`${API_BASE_URL}/bookings/${bookingId}/alternatives`, { headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Could not load flights');
+                if (!data.flights.length) { list.textContent = 'There is no other flight with free seats on this route right now.'; return; }
+                list.innerHTML = '';
+                data.flights.forEach(f => {
+                    const row = document.createElement('div'); row.className = 'ch-row';
+                    const day = new Date(f.Flight_Date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                    const t = d => new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+                    row.innerHTML = '<div><strong></strong><span></span></div>';
+                    row.querySelector('strong').textContent = `${f.Flight_Number} · ${day}`;
+                    row.querySelector('span').textContent = `${t(f.Departure_Time)} – ${t(f.Arrival_Time)} · ${f.Free_Seats} seats left`;
+                    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-pass'; b.textContent = 'Move here';
+                    b.addEventListener('click', async () => {
+                        b.disabled = true; b.textContent = 'Moving…';
+                        try {
+                            const r = await fetch(`${API_BASE_URL}/bookings/${bookingId}/change`, { method: 'PUT', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ flightId: f.FlightID }) });
+                            const d = await r.json();
+                            if (!r.ok) throw new Error(d.message || 'Could not change the flight');
+                            toast(d.message, 'success'); closeChange(); loadMyBookings();
+                        } catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Move here'; }
+                    });
+                    row.appendChild(b); list.appendChild(row);
+                });
+            } catch (err) { list.textContent = err.message; }
         }
 
         async function cancelBooking(bookingId) {

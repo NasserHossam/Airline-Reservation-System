@@ -548,3 +548,16 @@ input:checked + .slider:before {
 /* Arriving from the "My Bookings" nav link */
 #bookings { scroll-margin-top: 90px; }
 #bookings:target { box-shadow: 0 0 0 3px var(--brand), var(--shadow-sm, 0 2px 8px rgb(0 0 0 / 0.12)); }
+
+/* ---------- Change flight dialog ---------- */
+.change-overlay { position: fixed; inset: 0; background: rgb(2 6 23 / 0.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+.change-box { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; width: 100%; max-width: 480px; max-height: 85vh; overflow: auto; padding: 22px; }
+.change-box h3 { margin: 0 0 6px; }
+.ch-sub { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+.ch-list { display: flex; flex-direction: column; gap: 10px; }
+.ch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-soft); }
+.ch-row strong { display: block; }
+.ch-row span { color: var(--muted); font-size: 13px; }
+.ch-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+button.btn-pass { background: transparent; cursor: pointer; font-family: inherit; }
+button.btn-pass:disabled { opacity: 0.6; cursor: wait; }
