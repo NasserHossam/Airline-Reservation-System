@@ -345,6 +345,92 @@ async function sendVerificationEmail(user, verifyLink) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Trip reminder and flight-change notices
+// ---------------------------------------------------------------------------
+function ticketBlocks(list) {
+    const row = (label, value) => `<tr><td style="padding:4px 0;color:#64748b;">${label}</td><td style="padding:4px 0;text-align:right;font-weight:600;">${value}</td></tr>`;
+    return list.map((t) => `
+        <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin:12px 0;">
+            <div style="font-size:18px;font-weight:800;color:#1e3a8a;">${esc(t.Origin)} &rarr; ${esc(t.Destination)}</div>
+            <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:6px;">
+                ${row('Passenger', `${esc(t.Fname)} ${esc(t.Lname)}`)}
+                ${row('Flight', esc(t.Flight_Number))}
+                ${row('Date', formatDate(t.Flight_Date))}
+                ${row('Departure', formatTime(t.Departure_Time))}
+                ${row('Seat', esc(t.Seat_Number || 'N/A'))}
+            </table>
+        </div>`).join('');
+}
+
+function shell(title, color, inner) {
+    return `
+        <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:580px;margin:0 auto;color:#0f172a;">
+            <div style="background:${color};padding:24px 30px;border-radius:12px 12px 0 0;">
+                <h1 style="color:white;margin:0;font-size:21px;">${title}</h1>
+            </div>
+            <div style="border:1px solid #e2e8f0;border-top:none;padding:22px 30px;border-radius:0 0 12px 12px;">${inner}
+                <p style="color:#64748b;font-size:12px;margin-top:20px;">AeroBooker demo project.</p>
+            </div>
+        </div>`;
+}
+
+async function sendMail(to, subject, html, label) {
+    if (!isConfigured) { console.log(`ℹ️  Skipping ${label} to ${to} (email not configured).`); return false; }
+    const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
+    try {
+        await transporter.sendMail({ from: `"AeroBooker" <${fromAddress}>`, to, subject, html });
+        console.log(`✅ ${label} sent to ${to}`);
+        return true;
+    } catch (error) {
+        console.error(`⚠️  Failed to send ${label} to ${to}:`, error.message);
+        return false;
+    }
+}
+
+/** "Your flight leaves soon": sent about 24 hours before departure. Resolves true if it was sent. */
+async function sendReminderEmail(tickets, to, ticketUrl) {
+    const list = Array.isArray(tickets) ? tickets : [tickets];
+    if (list.length === 0 || !to) return false;
+    const soonest = list[0];
+    const hours = Math.max(1, Math.round((new Date(soonest.Departure_Time) - Date.now()) / 3600000));
+    const inner = `
+        <p>Hi ${esc(soonest.Fname)},</p>
+        <p>Your flight leaves in about <strong>${hours} hour${hours === 1 ? '' : 's'}</strong>. Online check-in is open now and closes an hour before departure.</p>
+        ${ticketBlocks(list)}
+        ${ticketUrl ? `<p style="text-align:center;margin:22px 0;"><a href="${esc(ticketUrl)}" style="background:#2563eb;color:white;text-decoration:none;padding:12px 26px;border-radius:8px;font-weight:600;display:inline-block;">Check in and get your boarding pass</a></p>` : ''}
+        <p style="color:#475569;font-size:14px;">Bring your passport. Boarding starts 45 minutes before departure.</p>`;
+    return sendMail(to, `Reminder: ${soonest.Origin} to ${soonest.Destination} ${soonest.Flight_Number} leaves soon`,
+        shell('Your trip is coming up', 'linear-gradient(135deg,#2563eb 0%,#1e3a8a 100%)', inner), 'trip reminder');
+}
+
+/**
+ * Tells passengers their flight changed.
+ * @param {'cancelled'|'rescheduled'} change
+ * @param {{ oldDeparture?: Date|string, newDeparture?: Date|string }} details
+ */
+async function sendFlightChangeEmail(tickets, to, change, details = {}) {
+    const list = Array.isArray(tickets) ? tickets : [tickets];
+    if (list.length === 0 || !to) return false;
+    const f = list[0];
+    let title, color, message;
+    if (change === 'cancelled') {
+        title = 'Your flight was cancelled';
+        color = 'linear-gradient(135deg,#dc2626 0%,#7f1d1d 100%)';
+        message = `<p>We are sorry: flight <strong>${esc(f.Flight_Number)}</strong> (${esc(f.Origin)} &rarr; ${esc(f.Destination)}) has been cancelled. Your booking was cancelled and your payment will be refunded. You can book another flight any time.</p>`;
+    } else {
+        title = 'Your flight time changed';
+        color = 'linear-gradient(135deg,#d97706 0%,#92400e 100%)';
+        message = `<p>The schedule of flight <strong>${esc(f.Flight_Number)}</strong> (${esc(f.Origin)} &rarr; ${esc(f.Destination)}) has changed.</p>
+            <p>${details.oldDeparture ? `Was: <s>${formatDate(details.oldDeparture)}, ${formatTime(details.oldDeparture)}</s><br>` : ''}
+            Now: <strong>${formatDate(details.newDeparture || f.Departure_Time)}, ${formatTime(details.newDeparture || f.Departure_Time)}</strong></p>
+            <p>Your seat and booking stay the same. If the new time does not suit you, you can change or cancel the booking from My Bookings.</p>`;
+    }
+    const inner = `<p>Hi ${esc(f.Fname)},</p>${message}${ticketBlocks(list)}`;
+    return sendMail(to, change === 'cancelled' ? `Flight ${f.Flight_Number} cancelled` : `Flight ${f.Flight_Number}: new departure time`,
+        shell(title, color, inner), `flight ${change} notice`);
+}
+
 const isEmailConfigured = () => isConfigured;
 
-module.exports = { sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured };
+module.exports = { sendReminderEmail, sendFlightChangeEmail, sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured };

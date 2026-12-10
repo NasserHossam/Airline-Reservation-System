@@ -1625,7 +1625,10 @@ app.put('/api/admin/flights/:flightId', authenticateToken, requireAdmin, async (
         conn = await pdb.getConnection();
         await conn.beginTransaction();
 
-        const [current] = await conn.query('SELECT AircraftID FROM Flight WHERE FlightID = ? FOR UPDATE', [flightId]);
+        const [current] = await conn.query(
+            'SELECT f.AircraftID, f.Departure_Time, fs.Status_Name FROM Flight f INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID WHERE f.FlightID = ? FOR UPDATE',
+            [flightId]
+        );
         if (current.length === 0) throw new HttpError(404, 'Flight not found');
 
         const aircraftChanged = current[0].AircraftID !== Number(aircraftId);
@@ -1656,7 +1659,18 @@ app.put('/api/admin/flights/:flightId', authenticateToken, requireAdmin, async (
         }
 
         await conn.commit();
-        res.status(200).json({ message: 'Flight updated successfully' });
+
+        // Cancelling a flight cancels its bookings; a new time or a delay emails the passengers
+        let note = {};
+        try {
+            const [[after]] = await pdb.query('SELECT f.Departure_Time, fs.Status_Name FROM Flight f INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID WHERE f.FlightID = ?', [flightId]);
+            note = await app.locals.afterFlightUpdate({
+                flightId, oldDeparture: current[0].Departure_Time, newDeparture: after.Departure_Time,
+                oldStatus: current[0].Status_Name, newStatus: after.Status_Name
+            });
+        } catch (e) { console.error('Flight change follow-up failed:', e.message); }
+        const extra = note.cancelled ? ` ${note.cancelled} booking(s) were cancelled and the passengers notified.` : (note.notified ? ` ${note.notified} booking(s) notified of the change.` : '');
+        res.status(200).json({ message: 'Flight updated successfully.' + extra });
     } catch (err) {
         if (conn) await conn.rollback().catch(() => {});
         if (err instanceof HttpError) {
@@ -1812,6 +1826,7 @@ app.use((err, req, res, next) => {
 
 // Start server (after the database has every column the features need)
 ensureSchema(pdb).catch((err) => console.error('Could not upgrade the database:', err.message)).finally(() => app.listen(PORT, () => {
+    app.locals.startReminderJob();
     console.log(`Server is running on http://localhost:${PORT}`);
     console.log(`Connected to database: airlines_aid`);
 }));

@@ -1,6 +1,8 @@
 // features.js – check-in, flight changes, price calendar, route map and admin flight tools.
 // Registered from server.js with the helpers it needs, so this file stays focused on the features.
 
+const { sendFlightChangeEmail, sendReminderEmail, isEmailConfigured } = require('./mailer');
+
 const CHECKIN_OPENS_HOURS = Number(process.env.CHECKIN_OPENS_HOURS) || 24;   // opens this long before departure
 const CHECKIN_CLOSES_MINUTES = 60;                                            // closes this long before departure
 
@@ -55,6 +57,185 @@ function registerFeatureRoutes(app, deps) {
         const [ticket] = await loadTickets(pdb, [bookingId]);
         res.json({ message: 'You are checked in. Have a good flight!', booking: ticket });
     }));
+
+    // ---------------------------------------------------------------------------
+    // Flights: cancel everything on a flight, tell the passengers
+    // ---------------------------------------------------------------------------
+
+    /** Cancels every open booking of a flight, frees the seats, marks the payments refunded. Returns the booking IDs. */
+    async function cancelBookingsOfFlight(flightId) {
+        let conn;
+        try {
+            conn = await pdb.getConnection();
+            await conn.beginTransaction();
+            const [rows] = await conn.query(
+                "SELECT BookingID FROM Booking WHERE FlightID = ? AND Booking_Status IN ('Confirmed','Pending') FOR UPDATE",
+                [flightId]
+            );
+            const ids = rows.map((r) => r.BookingID);
+            if (ids.length) {
+                await conn.query("UPDATE Booking SET Booking_Status = 'Cancelled' WHERE BookingID IN (?)", [ids]);
+                await conn.query("UPDATE Payment SET Payment_Status = 'Refunded' WHERE BookingID IN (?)", [ids]);
+                await conn.query(
+                    'UPDATE Flight_Seat SET Is_Booked = 0 WHERE FlightID = ? AND SeatID IN (SELECT SeatID FROM Booking_Seat WHERE BookingID IN (?))',
+                    [flightId, ids]
+                );
+            }
+            await conn.commit();
+            return ids;
+        } catch (err) {
+            if (conn) await conn.rollback().catch(() => {});
+            throw err;
+        } finally {
+            if (conn) conn.release();
+        }
+    }
+
+    /** Emails each account (one mail per account, listing all its tickets) about a change. Never throws. */
+    async function notifyPassengers(bookingIds, change, details) {
+        try {
+            if (!bookingIds.length) return 0;
+            const tickets = await loadTickets(pdb, bookingIds);
+            const byEmail = new Map();
+            tickets.forEach((t) => {
+                const key = String(t.Email || '').toLowerCase();
+                if (!key) return;
+                if (!byEmail.has(key)) byEmail.set(key, []);
+                byEmail.get(key).push(t);
+            });
+            let sent = 0;
+            for (const [email, list] of byEmail) {
+                if (await sendFlightChangeEmail(list, email, change, details)) sent++;
+            }
+            return sent;
+        } catch (err) {
+            console.error('Could not notify passengers:', err.message);
+            return 0;
+        }
+    }
+
+    /**
+     * Called by the admin "edit flight" route after a successful save.
+     * Cancelling the flight cancels its bookings; a new time or a delay notifies the passengers.
+     */
+    app.locals.afterFlightUpdate = async ({ flightId, oldDeparture, newDeparture, oldStatus, newStatus }) => {
+        if (newStatus === 'Cancelled' && oldStatus !== 'Cancelled') {
+            const ids = await cancelBookingsOfFlight(flightId);
+            notifyPassengers(ids, 'cancelled');
+            return { cancelled: ids.length };
+        }
+        const moved = Math.abs(new Date(newDeparture) - new Date(oldDeparture)) >= 60 * 1000;
+        const delayed = newStatus === 'Delayed' && oldStatus !== 'Delayed';
+        if ((moved || delayed) && newStatus !== 'Cancelled') {
+            const [rows] = await pdb.query("SELECT BookingID FROM Booking WHERE FlightID = ? AND Booking_Status = 'Confirmed'", [flightId]);
+            // Reminders are sent relative to the new time, so allow one again
+            await pdb.query("UPDATE Booking SET Reminder_Sent = 0 WHERE FlightID = ? AND Booking_Status = 'Confirmed'", [flightId]);
+            notifyPassengers(rows.map((r) => r.BookingID), 'rescheduled', { oldDeparture, newDeparture });
+            return { notified: rows.length };
+        }
+        return {};
+    };
+
+    // ---------------------------------------------------------------------------
+    // Admin: who is on this flight, as JSON or CSV; cancel the whole flight
+    // ---------------------------------------------------------------------------
+    async function flightManifest(flightId) {
+        const [rows] = await pdb.query(
+            `SELECT b.BookingID, b.Booking_Status, b.Checked_In, b.Baggage_Kg, b.Meal, b.Total_Amount,
+                    p.Fname, p.Lname, p.Email, p.Phone, p.Passport_Number, p.Nationality,
+                    s.Seat_Number, tt.Type_Name
+             FROM Booking b
+             INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
+             INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
+             LEFT JOIN Booking_Seat bs ON b.BookingID = bs.BookingID
+             LEFT JOIN Seat s ON bs.SeatID = s.SeatID
+             WHERE b.FlightID = ?
+             ORDER BY FIELD(b.Booking_Status, 'Confirmed', 'Pending', 'Completed', 'Cancelled'), s.Seat_Number, b.BookingID`,
+            [flightId]
+        );
+        return rows;
+    }
+
+    // A cell that starts with = + - @ can run as a formula when the CSV is opened in Excel, so defuse it.
+    const csvCell = (v) => {
+        let s = String(v ?? '');
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    app.get('/api/admin/flights/:flightId/passengers', authenticateToken, requireAdmin, wrap(async (req, res) => {
+        const flightId = parseInt(req.params.flightId, 10);
+        if (!Number.isInteger(flightId)) throw new HttpError(400, 'Invalid flight ID');
+        const [flight] = await pdb.query(
+            `SELECT f.Flight_Number, f.Flight_Date, f.Departure_Time, orig.IATA_Code AS Origin, dest.IATA_Code AS Destination
+             FROM Flight f INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             WHERE f.FlightID = ?`, [flightId]);
+        if (flight.length === 0) throw new HttpError(404, 'Flight not found');
+        const rows = await flightManifest(flightId);
+
+        if (req.query.format === 'csv') {
+            const head = ['Booking', 'Status', 'Seat', 'Class', 'First name', 'Last name', 'Passport', 'Nationality', 'Email', 'Phone', 'Checked in', 'Extra baggage (kg)', 'Meal', 'Amount'];
+            const lines = [head.join(',')].concat(rows.map((r) => [
+                r.BookingID, r.Booking_Status, r.Seat_Number, r.Type_Name, r.Fname, r.Lname, r.Passport_Number, r.Nationality,
+                r.Email, r.Phone, r.Checked_In ? 'Yes' : 'No', r.Baggage_Kg, r.Meal, Number(r.Total_Amount).toFixed(2)
+            ].map(csvCell).join(',')));
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="passengers-${flight[0].Flight_Number}.csv"`);
+            return res.send('\ufeff' + lines.join('\r\n') + '\r\n');
+        }
+        res.json({ flight: flight[0], passengers: rows });
+    }));
+
+    app.post('/api/admin/flights/:flightId/cancel', authenticateToken, requireAdmin, wrap(async (req, res) => {
+        const flightId = parseInt(req.params.flightId, 10);
+        if (!Number.isInteger(flightId)) throw new HttpError(400, 'Invalid flight ID');
+        const [[status]] = await pdb.query("SELECT FlightStatusID FROM Flight_Status WHERE Status_Name = 'Cancelled'");
+        if (!status) throw new HttpError(500, 'The "Cancelled" flight status is missing');
+        const [result] = await pdb.query('UPDATE Flight SET FlightStatusID = ? WHERE FlightID = ?', [status.FlightStatusID, flightId]);
+        if (result.affectedRows === 0) throw new HttpError(404, 'Flight not found');
+        const ids = await cancelBookingsOfFlight(flightId);
+        notifyPassengers(ids, 'cancelled');
+        res.json({ message: ids.length ? `Flight cancelled. ${ids.length} booking(s) cancelled and passengers notified.` : 'Flight cancelled. It had no bookings.', cancelledBookings: ids.length });
+    }));
+
+    // ---------------------------------------------------------------------------
+    // Trip reminders: about 24 hours before departure, once per booking
+    // ---------------------------------------------------------------------------
+    async function sendDueReminders() {
+        if (!isEmailConfigured()) return;
+        const [due] = await pdb.query(
+            `SELECT b.BookingID, p.Email
+             FROM Booking b
+             INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
+             INNER JOIN Flight f ON b.FlightID = f.FlightID
+             INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+             WHERE b.Booking_Status = 'Confirmed' AND b.Reminder_Sent = 0 AND fs.Status_Name <> 'Cancelled'
+               AND f.Departure_Time > NOW() AND f.Departure_Time <= DATE_ADD(NOW(), INTERVAL ? HOUR)`,
+            [CHECKIN_OPENS_HOURS]
+        );
+        const byEmail = new Map();
+        due.forEach((r) => {
+            const key = String(r.Email || '').toLowerCase();
+            if (!key) return;
+            if (!byEmail.has(key)) byEmail.set(key, []);
+            byEmail.get(key).push(r.BookingID);
+        });
+        for (const [email, ids] of byEmail) {
+            const tickets = await loadTickets(pdb, ids);
+            const url = `${process.env.FRONTEND_URL || ''}/ticket/ticket.html?ids=${ids.join(',')}`;
+            if (await sendReminderEmail(tickets, email, url)) {
+                await pdb.query('UPDATE Booking SET Reminder_Sent = 1 WHERE BookingID IN (?)', [ids]);
+            }
+        }
+    }
+    app.locals.startReminderJob = () => {
+        const run = () => sendDueReminders().catch((e) => console.error('Reminder job failed:', e.message));
+        setTimeout(run, 20 * 1000);                 // shortly after start-up, then every 15 minutes
+        setInterval(run, 15 * 60 * 1000).unref();
+    };
+    app.locals.sendDueReminders = sendDueReminders;
 }
 
 module.exports = { registerFeatureRoutes, checkInWindow, CHECKIN_OPENS_HOURS, CHECKIN_CLOSES_MINUTES };
