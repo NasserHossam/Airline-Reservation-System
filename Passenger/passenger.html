@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AeroBooker</title>
+    <title>AeroBooker - Passenger details</title>
     <link rel="stylesheet" href="passenger-style.css">
     <link rel="stylesheet" href="../shared/theme.css">
     <script src="../shared/ui.js"></script>
@@ -12,419 +12,296 @@
     <div class="container">
         <!-- Header -->
         <header class="header">
-            <h1>✈️ Passenger Details</h1>
-            <a href="../my-booking/seat-selection.html" class="back-btn">← Back to Seat Selection</a>
+            <h1>Passenger details</h1>
+            <a href="../my-booking/seat-selection.html" class="back-btn">&larr; Back to seats</a>
         </header>
 
-        <!-- Main Content -->
         <div class="main-content">
-            <!-- Passenger Form -->
+            <!-- Passenger forms -->
             <div class="form-container">
-                <h2>Enter Passenger Information</h2>
-                <p class="form-subtitle">Please fill in the details for the passenger traveling</p>
+                <h2 id="formTitle">Who is travelling?</h2>
+                <p class="form-subtitle">Enter each traveller exactly as it appears on their passport. Your confirmation is sent to <strong id="accountEmail"></strong>.</p>
 
-                <form id="passengerForm">
-                    <!-- Personal Information -->
-                    <div class="form-section">
-                        <h3>Personal Information</h3>
-                        
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="firstName">First Name <span class="required">*</span></label>
-                                <input type="text" id="firstName" name="firstName" required placeholder="Enter first name">
-                            </div>
-                            
-                            <div class="form-group">
-                                <label for="lastName">Last Name <span class="required">*</span></label>
-                                <input type="text" id="lastName" name="lastName" required placeholder="Enter last name">
-                            </div>
-                        </div>
+                <form id="passengerForm" novalidate>
+                    <div id="paxList"></div>
 
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="gender">Gender <span class="required">*</span></label>
-                                <select id="gender" name="gender" required>
-                                    <option value="">Select gender</option>
-                                    <option value="M">Male</option>
-                                    <option value="F">Female</option>
-                                    <option value="U">Other</option>
-                                </select>
-                            </div>
-                            
-                            <div class="form-group">
-                                <label for="dateOfBirth">Date of Birth <span class="required">*</span></label>
-                                <input type="date" id="dateOfBirth" name="dateOfBirth" required>
-                            </div>
-                        </div>
-
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="nationality">Nationality <span class="required">*</span></label>
-                                <input type="text" id="nationality" name="nationality" required placeholder="Enter nationality">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Contact Information -->
-                    <div class="form-section">
-                        <h3>Contact Information</h3>
-                        
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="email">Email Address <span class="required">*</span></label>
-                                <input type="email" id="email" name="email" required placeholder="example@email.com">
-                            </div>
-                            
-                            <div class="form-group">
-                                <label for="phone">Phone Number</label>
-                                <input type="tel" id="phone" name="phone" placeholder="+1 (555) 000-0000">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Travel Document -->
-                    <div class="form-section">
-                        <h3>Travel Document</h3>
-                        
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="passportNumber">Passport Number <span class="required">*</span></label>
-                                <input type="text" id="passportNumber" name="passportNumber" required placeholder="Enter passport number">
-                            </div>
-                            
-                            <div class="form-group">
-                                <label for="passportExpiry">Passport Expiry Date</label>
-                                <input type="date" id="passportExpiry" name="passportExpiry" placeholder="Optional">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Terms and Conditions -->
                     <div class="form-section">
                         <div class="checkbox-group">
                             <input type="checkbox" id="terms" name="terms" required>
                             <label for="terms">
-                                I agree to the <a href="#" class="link">Terms and Conditions</a> and <a href="#" class="link">Privacy Policy</a> <span class="required">*</span>
-                            </label>
-                        </div>
-                        
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="newsletter" name="newsletter">
-                            <label for="newsletter">
-                                Subscribe to newsletter for exclusive deals and updates
+                                I confirm the details above are correct and agree to the <a href="#" class="link">Terms and Conditions</a> <span class="required">*</span>
                             </label>
                         </div>
                     </div>
 
-                    <!-- Form Actions -->
                     <div class="form-actions">
-                        <button type="button" class="btn-secondary" onclick="window.history.back()">
-                            Back
-                        </button>
-                        <button type="submit" class="btn-primary">
-                            Continue to Payment
-                        </button>
+                        <button type="button" class="btn-secondary" id="backBtn">Back</button>
+                        <button type="submit" class="btn-primary" id="continueBtn">Continue to payment</button>
                     </div>
                 </form>
             </div>
 
-            <!-- Booking Summary Sidebar -->
-            <div class="booking-summary">
-                <h3>Booking Summary</h3>
-                
+            <!-- Trip summary -->
+            <aside class="booking-summary">
+                <h3>Your trip</h3>
+                <div id="legSummaries"></div>
                 <div class="summary-card">
-                    <h4>Flight Details</h4>
-                    <div class="summary-item">
-                        <span class="label">Flight:</span>
-                        <span class="value" id="summaryFlight">---</span>
-                    </div>
-                    <div class="summary-item">
-                        <span class="label">Route:</span>
-                        <span class="value" id="summaryRoute">---</span>
-                    </div>
-                    <div class="summary-item">
-                        <span class="label">Date:</span>
-                        <span class="value" id="summaryDate">---</span>
-                    </div>
-                    <div class="summary-item">
-                        <span class="label">Time:</span>
-                        <span class="value" id="summaryTime">---</span>
-                    </div>
-                    <div class="summary-item">
-                        <span class="label">Class:</span>
-                        <span class="value" id="summaryClass">---</span>
-                    </div>
-                </div>
-
-                <div class="summary-card">
-                    <h4>Seat Selection</h4>
-                    <div class="seat-display">
-                        <div class="seat-icon-large">
-                            <svg width="60" height="60" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M7 13V11C7 9.89543 7.89543 9 9 9H15C16.1046 9 17 11V13" stroke="#9c27b0" stroke-width="2"/>
-                                <path d="M6 13H18C19.1046 13 20 13.8954 20 15V17C20 18.1046 19.1046 19 18 19H6C4.89543 19 4 18.1046 4 17V15C4 13.8954 4.89543 13 6 13Z" fill="#9c27b0"/>
-                            </svg>
-                        </div>
-                        <p class="seat-number" id="seatNumber">---</p>
-                        <p class="seat-class" id="seatClass">---</p>
-                    </div>
-                </div>
-
-                <div class="summary-card">
-                    <h4>Price Breakdown</h4>
-                    <div class="price-item">
-                        <span>Base Fare:</span>
-                        <span id="baseFare">$---</span>
-                    </div>
-                    <div class="price-item">
-                        <span>Taxes & Fees:</span>
-                        <span id="taxes">$25.00</span>
-                    </div>
+                    <h4>Price</h4>
+                    <div class="price-item"><span id="fareLabel">Fares</span><span id="fareValue">-</span></div>
+                    <div class="price-item"><span>Taxes &amp; fees</span><span id="taxValue">-</span></div>
                     <div class="price-divider"></div>
-                    <div class="price-item total">
-                        <span>Total Amount:</span>
-                        <span id="totalPrice">$---</span>
-                    </div>
+                    <div class="price-item total"><span>Total</span><span id="totalValue">-</span></div>
                 </div>
-            </div>
+            </aside>
         </div>
     </div>
 
+    <template id="paxTemplate">
+        <fieldset class="pax-block">
+            <legend class="pax-title"></legend>
+
+            <div class="pax-saved" hidden>
+                <label>Use a saved traveller
+                    <select class="saved-select"><option value="">Enter new details</option></select>
+                </label>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>First name <span class="required">*</span></label>
+                    <input type="text" data-f="firstName" required maxlength="50" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label>Last name <span class="required">*</span></label>
+                    <input type="text" data-f="lastName" required maxlength="50" autocomplete="off">
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Gender <span class="required">*</span></label>
+                    <select data-f="gender" required>
+                        <option value="">Select</option>
+                        <option value="M">Male</option>
+                        <option value="F">Female</option>
+                        <option value="U">Other</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Date of birth <span class="required">*</span></label>
+                    <input type="date" data-f="dob" required>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Nationality <span class="required">*</span></label>
+                    <input type="text" data-f="nationality" required maxlength="50" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label>Phone <span class="optional">(optional)</span></label>
+                    <input type="tel" data-f="phone" maxlength="30" autocomplete="off">
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Passport number <span class="required">*</span></label>
+                    <input type="text" data-f="passport" required maxlength="30" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label>Passport expiry <span class="optional">(optional)</span></label>
+                    <input type="date" data-f="expiry">
+                </div>
+            </div>
+        </fieldset>
+    </template>
+
     <script src="../shared/config.js"></script>
     <script>
-        // ============================================
-        // GLOBAL VARIABLES
-        // ============================================
-        let bookingData = null;
+        let trip = null;
+        let saved = [];                 // travellers already on this account
+        const TAXES_AND_FEES = 25.00;
 
-        // ============================================
-        // LOAD BOOKING DATA - FIXED TO USE LOCALSTORAGE
-        // ============================================
-        window.addEventListener('DOMContentLoaded', () => {
-            console.log('📄 Passenger details page loaded');
-            console.log('🔍 Checking for booking data...');
-            
-            // Get booking data from localStorage
-            const bookingDataStr = localStorage.getItem('bookingData');
-            
-            console.log('📦 Booking data from localStorage:', bookingDataStr ? 'EXISTS' : 'NULL');
-            
-            if (!bookingDataStr) {
-                console.error('❌ No booking data found');
-                alert('No booking data found. Redirecting to booking page...');
-                window.location.href = '../booking/booking.html';
-                return;
-            }
+        const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch (e) { return null; } })();
+        const token = localStorage.getItem('token');
+        const fmtDate = (d) => new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        const fmtTime = (d) => new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        const money = (n) => '$' + n.toFixed(2);
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            try { trip = JSON.parse(localStorage.getItem('trip')); } catch (e) { trip = null; }
+            const seatsOk = trip && Array.isArray(trip.seats) && trip.seats.length === trip.legs.length &&
+                trip.seats.every(s => s.length === trip.passengers);
+            if (!user || !token) { alert('You are not logged in. Redirecting to login page...'); window.location.href = '../Login/login.html'; return; }
+            if (!seatsOk) { alert('Please choose your flight and seats first.'); window.location.href = '../booking/booking.html'; return; }
+
+            document.getElementById('accountEmail').textContent = user.email || '';
+            document.getElementById('formTitle').textContent = trip.passengers > 1 ? `Who is travelling? (${trip.passengers} passengers)` : 'Who is travelling?';
+            renderSummary();
 
             try {
-                bookingData = JSON.parse(bookingDataStr);
-                console.log('✅ Booking data loaded:', bookingData);
-                
-                // Verify required data exists
-                if (!bookingData.flight || !bookingData.seat) {
-                    console.error('❌ Incomplete booking data');
-                    alert('Incomplete booking data. Please start over.');
-                    window.location.href = '../booking/booking.html';
-                    return;
-                }
-                
-                displayBookingSummary();
-                autoFillUserData();
-            } catch (error) {
-                console.error('❌ Error parsing booking data:', error);
-                alert('Error loading booking data. Please start over.');
-                window.location.href = '../booking/booking.html';
-            }
+                const res = await fetch(`${API_BASE_URL}/passengers/mine`, { headers: { Authorization: `Bearer ${token}` } });
+                if (res.ok) saved = (await res.json()).passengers || [];
+            } catch (e) { /* saved travellers are only a shortcut */ }
+
+            buildForms();
         });
 
-        // ============================================
-        // DISPLAY BOOKING SUMMARY
-        // ============================================
-        function displayBookingSummary() {
-            const flight = bookingData.flight;
-            const seat = bookingData.seat;
-
-            // Flight details
-            document.getElementById('summaryFlight').textContent = flight.flightNumber;
-            document.getElementById('summaryRoute').textContent = `${flight.originCode} → ${flight.destCode}`;
-            
-            const flightDate = new Date(flight.flightDate);
-            document.getElementById('summaryDate').textContent = flightDate.toLocaleDateString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric'
+        // ---------------------------------------------------------------
+        // Summary
+        // ---------------------------------------------------------------
+        function renderSummary() {
+            const box = document.getElementById('legSummaries');
+            box.innerHTML = '';
+            let fares = 0;
+            trip.legs.forEach((leg, i) => {
+                fares += parseFloat(leg.fare) * trip.passengers;
+                const card = document.createElement('div');
+                card.className = 'summary-card';
+                card.innerHTML = '<h4></h4><div class="summary-item"><span class="label">Route</span><span class="value r"></span></div>' +
+                    '<div class="summary-item"><span class="label">When</span><span class="value w"></span></div>' +
+                    '<div class="summary-item"><span class="label">Class</span><span class="value c"></span></div>' +
+                    '<div class="summary-item"><span class="label">Seats</span><span class="value s"></span></div>';
+                card.querySelector('h4').textContent = `${trip.legs.length === 2 ? (i === 0 ? 'Outbound' : 'Return') : 'Flight'} · ${leg.flightNumber}`;
+                card.querySelector('.r').textContent = `${leg.originCode} → ${leg.destCode}`;
+                card.querySelector('.w').textContent = `${fmtDate(leg.flightDate)}, ${fmtTime(leg.departureTime)}`;
+                card.querySelector('.c').textContent = leg.ticketType;
+                card.querySelector('.s').textContent = trip.seats[i].map(s => s.seatNumber).join(', ');
+                box.appendChild(card);
             });
-            
-            const departureTime = new Date(flight.departureTime);
-            document.getElementById('summaryTime').textContent = departureTime.toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit'
-            });
-            
-            document.getElementById('summaryClass').textContent = flight.ticketType;
-
-            // Seat details
-            document.getElementById('seatNumber').textContent = `Seat ${seat.seatNumber}`;
-            document.getElementById('seatClass').textContent = `${seat.seatClass} Class`;
-
-            // Price details
-            document.getElementById('baseFare').textContent = `$${bookingData.baseFare.toFixed(2)}`;
-            document.getElementById('taxes').textContent = `$${bookingData.taxes.toFixed(2)}`;
-            document.getElementById('totalPrice').textContent = `$${bookingData.total.toFixed(2)}`;
+            const taxes = TAXES_AND_FEES * trip.passengers * trip.legs.length;
+            document.getElementById('fareLabel').textContent = `Fares (${trip.passengers} × ${trip.legs.length === 2 ? 'round trip' : 'one way'})`;
+            document.getElementById('fareValue').textContent = money(fares);
+            document.getElementById('taxValue').textContent = money(taxes);
+            document.getElementById('totalValue').textContent = money(fares + taxes);
         }
 
-        // ============================================
-        // AUTO-FILL FROM USER DATA - FIXED TO USE LOCALSTORAGE
-        // ============================================
-        function autoFillUserData() {
-            const userData = localStorage.getItem('user');
-            
-            if (userData) {
-                try {
-                    const user = JSON.parse(userData);
-                    console.log('👤 Auto-filling user data:', user);
-                    
-                    if (user.email) {
-                        document.getElementById('email').value = user.email;
-                    }
-                    if (user.phone) {
-                        document.getElementById('phone').value = user.phone;
-                    }
-                    if (user.name) {
-                        const nameParts = user.name.split(' ');
-                        document.getElementById('firstName').value = nameParts[0] || '';
-                        document.getElementById('lastName').value = nameParts.slice(1).join(' ') || '';
-                    }
-                    if (user.date_of_birth && user.date_of_birth !== 'null') {
-                        document.getElementById('dateOfBirth').value = user.date_of_birth;
-                    }
-                    
-                    console.log('✅ Auto-filled user data');
-                } catch (error) {
-                    console.log('⚠️ Could not auto-fill user data:', error);
+        // ---------------------------------------------------------------
+        // One form block per passenger
+        // ---------------------------------------------------------------
+        const field = (block, name) => block.querySelector(`[data-f="${name}"]`);
+
+        function fillBlock(block, p) {
+            field(block, 'firstName').value = p.Fname || '';
+            field(block, 'lastName').value = p.Lname || '';
+            field(block, 'gender').value = p.Gender || '';
+            field(block, 'dob').value = p.Date_of_Birth ? String(p.Date_of_Birth).slice(0, 10) : '';
+            field(block, 'nationality').value = p.Nationality || '';
+            field(block, 'phone').value = p.Phone || '';
+            field(block, 'passport').value = p.Passport_Number || '';
+        }
+
+        function buildForms() {
+            const list = document.getElementById('paxList');
+            const tpl = document.getElementById('paxTemplate');
+            const today = new Date().toISOString().slice(0, 10);
+
+            for (let i = 0; i < trip.passengers; i++) {
+                const block = tpl.content.firstElementChild.cloneNode(true);
+                block.dataset.index = i;
+                const seats = trip.seats.map(s => s[i].seatNumber).join(' / ');
+                block.querySelector('.pax-title').textContent = `Passenger ${i + 1} · seat ${seats}`;
+                field(block, 'dob').max = today;
+                field(block, 'expiry').min = today;
+
+                if (saved.length) {
+                    const wrap = block.querySelector('.pax-saved');
+                    wrap.hidden = false;
+                    const sel = block.querySelector('.saved-select');
+                    saved.forEach(p => {
+                        const o = document.createElement('option');
+                        o.value = p.PassengerID;
+                        o.textContent = `${p.Fname} ${p.Lname} · ${p.Passport_Number}`;
+                        sel.appendChild(o);
+                    });
+                    sel.addEventListener('change', () => {
+                        const p = saved.find(x => String(x.PassengerID) === sel.value);
+                        if (p) fillBlock(block, p);
+                    });
                 }
-            } else {
-                console.log('ℹ️ No user data found for auto-fill');
+                list.appendChild(block);
+            }
+
+            // First traveller: the account holder, if we know them already.
+            const first = document.querySelector('.pax-block');
+            const mine = saved[0];
+            if (mine) { fillBlock(first, mine); first.querySelector('.saved-select').value = mine.PassengerID; }
+            else if (user && user.name) {
+                const parts = user.name.split(' ');
+                field(first, 'firstName').value = parts[0] || '';
+                field(first, 'lastName').value = parts.slice(1).join(' ') || '';
             }
         }
 
-        // ============================================
-        // FORM VALIDATION & SUBMISSION
-        // ============================================
+        // ---------------------------------------------------------------
+        // Submit: save every traveller, then go to payment
+        // ---------------------------------------------------------------
+        document.getElementById('backBtn').addEventListener('click', () => { window.location.href = '../my-booking/seat-selection.html'; });
+
         document.getElementById('passengerForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            
-            console.log('📝 Form submitted');
-            
-            // Get form data
-            const formData = {
-                firstName: document.getElementById('firstName').value.trim(),
-                lastName: document.getElementById('lastName').value.trim(),
-                gender: document.getElementById('gender').value,
-                dateOfBirth: document.getElementById('dateOfBirth').value,
-                nationality: document.getElementById('nationality').value.trim(),
-                email: document.getElementById('email').value.trim(),
-                phone: document.getElementById('phone').value.trim() || null,
-                passportNumber: document.getElementById('passportNumber').value.trim(),
-                passportExpiry: document.getElementById('passportExpiry').value || null,
-                terms: document.getElementById('terms').checked,
-                newsletter: document.getElementById('newsletter').checked
-            };
+            e.target.classList.add('was-validated');
+            const blocks = [...document.querySelectorAll('.pax-block')];
+            const lastFlightDate = new Date(trip.legs[trip.legs.length - 1].flightDate);
+            const data = [];
 
-            console.log('Form data:', formData);
+            for (let i = 0; i < blocks.length; i++) {
+                const b = blocks[i];
+                const label = `Passenger ${i + 1}`;
+                const get = (n) => field(b, n).value.trim();
+                const p = { firstName: get('firstName'), lastName: get('lastName'), gender: get('gender'), dob: get('dob'),
+                    nationality: get('nationality'), phone: get('phone') || null, passport: get('passport'), expiry: get('expiry') || null };
 
-            // Validate dates
-            const dob = new Date(formData.dateOfBirth);
-            const today = new Date();
-            const age = today.getFullYear() - dob.getFullYear();
-            
-            if (age < 0 || age > 120) {
-                alert('Please enter a valid date of birth');
+                if (!p.firstName || !p.lastName || !p.gender || !p.dob || !p.nationality || !p.passport) {
+                    field(b, !p.firstName ? 'firstName' : !p.lastName ? 'lastName' : !p.gender ? 'gender' : !p.dob ? 'dob' : !p.nationality ? 'nationality' : 'passport').focus();
+                    toast(`${label}: please fill in every required field.`, 'error');
+                    return;
+                }
+                const dob = new Date(p.dob);
+                if (Number.isNaN(dob.getTime()) || dob > new Date() || dob.getFullYear() < 1900) {
+                    field(b, 'dob').focus(); toast(`${label}: please enter a valid date of birth.`, 'error'); return;
+                }
+                if (p.expiry && new Date(p.expiry) <= lastFlightDate) {
+                    field(b, 'expiry').focus(); toast(`${label}: the passport must still be valid on the travel date.`, 'error'); return;
+                }
+                data.push(p);
+            }
+            if (new Set(data.map(p => p.passport.toUpperCase())).size !== data.length) {
+                toast('Two passengers have the same passport number.', 'error');
+                return;
+            }
+            if (!document.getElementById('terms').checked) {
+                toast('Please confirm the details and accept the terms.', 'error');
                 return;
             }
 
-            // Validate passport expiry if provided
-            if (formData.passportExpiry) {
-                const passportExpiry = new Date(formData.passportExpiry);
-                if (passportExpiry <= today) {
-                    alert('Passport must be valid (not expired)');
-                    return;
-                }
-            }
-
-            console.log('✅ Form validated successfully');
-
-            // Show loading state
-            const submitBtn = e.target.querySelector('.btn-primary');
-            const originalText = submitBtn.textContent;
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Processing...';
-
+            const btn = document.getElementById('continueBtn');
+            const label = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Saving…';
             try {
-                console.log('🔄 Creating/checking passenger in database...');
-                
-                // Create passenger in database
-                const response = await fetch(`${API_BASE_URL}/passengers/create`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${localStorage.getItem('token')}`
-                    },
-                    body: JSON.stringify({
-                        fname: formData.firstName,
-                        lname: formData.lastName,
-                        email: formData.email,
-                        phone: formData.phone,
-                        dob: formData.dateOfBirth,
-                        nationality: formData.nationality,
-                        passport: formData.passportNumber,
-                        gender: formData.gender
-                    })
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    console.log('✅ Passenger created/found:', result);
-                    
-                    // Store passenger data with passenger ID
-                    const passengerData = {
-                        ...formData,
-                        passengerId: result.passenger.PassengerID,
-                        booking: bookingData
-                    };
-                    
-                    localStorage.setItem('passengerData', JSON.stringify(passengerData));
-                    console.log('💾 Passenger data saved to localStorage');
-
-                    // Redirect to payment page
-                    alert('Passenger details saved successfully!\n\nProceeding to payment...');
-                    console.log('🔀 Redirecting to payment page...');
-                    window.location.href = '../Payment/payment.html';
-                } else {
-                    throw new Error(result.message || 'Failed to save passenger data');
+                const ids = [];
+                for (const p of data) {
+                    const res = await fetch(`${API_BASE_URL}/passengers/create`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                        body: JSON.stringify({ fname: p.firstName, lname: p.lastName, email: user.email, phone: p.phone,
+                            dob: p.dob, nationality: p.nationality, passport: p.passport, gender: p.gender })
+                    });
+                    const result = await res.json();
+                    if (!res.ok) throw new Error(`${p.firstName} ${p.lastName}: ${result.message || 'could not be saved'}`);
+                    ids.push(result.passenger.PassengerID);
                 }
-            } catch (error) {
-                console.error('❌ Error saving passenger:', error);
-                alert('Error saving passenger details: ' + error.message);
-                submitBtn.disabled = false;
-                submitBtn.textContent = originalText;
+                trip.passengerList = data.map((p, i) => ({ passengerId: ids[i], firstName: p.firstName, lastName: p.lastName }));
+                localStorage.setItem('trip', JSON.stringify(trip));
+                window.location.href = '../Payment/payment.html';
+            } catch (err) {
+                toast(err.message, 'error');
+                btn.disabled = false;
+                btn.textContent = label;
             }
         });
-
-        // ============================================
-        // SET MAX/MIN DATES FOR FORM INPUTS
-        // ============================================
-        const today = new Date();
-        
-        // Set max date for DOB (must be at least 1 year old)
-        const maxDate = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate());
-        document.getElementById('dateOfBirth').max = maxDate.toISOString().split('T')[0];
-
-        // Set min date for passport expiry (must be in future)
-        document.getElementById('passportExpiry').min = today.toISOString().split('T')[0];
-        
-        console.log('✅ Date constraints set');
     </script>
 </body>
 </html>

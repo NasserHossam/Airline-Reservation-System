@@ -958,6 +958,23 @@ app.get('/api/passengers/by-email/:email', authenticateToken, async (req, res) =
     }
 });
 
+// Travellers saved on the logged-in account, so they can be picked again
+// instead of being typed again. Only the caller's own passengers are returned.
+app.get('/api/passengers/mine', authenticateToken, async (req, res) => {
+    try {
+        const [rows] = await pdb.query(
+            `SELECT PassengerID, Fname, Lname, Phone, DATE_FORMAT(Date_of_Birth, '%Y-%m-%d') AS Date_of_Birth,
+                    Nationality, Passport_Number, Gender
+             FROM Passenger WHERE Email = ? ORDER BY PassengerID`,
+            [req.user.email]
+        );
+        res.json({ passengers: rows });
+    } catch (err) {
+        console.error('Error loading saved passengers:', err);
+        res.status(500).json({ message: 'Could not load saved passengers' });
+    }
+});
+
 // ==================== CREATE BOOKINGS ====================
 // One order can hold several tickets: several passengers and/or an outbound
 // plus a return flight. Every ticket is its own Booking row (one passenger,
