@@ -384,16 +384,16 @@
                     <div class="flight-card">
                         <div class="flight-header">
                             <div>
-                                <h3>${flight.Flight_Number}</h3>
+                                <h3>${escapeHtml(flight.Flight_Number)}</h3>
                                 <p class="flight-route">
-                                    <strong>${flight.Origin_City} (${flight.Origin_Code})</strong> 
+                                    <strong>${escapeHtml(flight.Origin_City)} (${escapeHtml(flight.Origin_Code)})</strong> 
                                     → 
-                                    <strong>${flight.Destination_City} (${flight.Destination_Code})</strong>
+                                    <strong>${escapeHtml(flight.Destination_City)} (${escapeHtml(flight.Destination_Code)})</strong>
                                 </p>
                             </div>
                             <div class="flight-price">
                                 <span class="price">$${parseFloat(flight.Base_Fare).toFixed(2)}</span>
-                                <span class="class">${flight.Ticket_Type}</span>
+                                <span class="class">${escapeHtml(flight.Ticket_Type)}</span>
                             </div>
                         </div>
                         
@@ -428,7 +428,7 @@
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
                                 </svg>
-                                <span>${flight.Aircraft_Model}</span>
+                                <span>${escapeHtml(flight.Aircraft_Model)}</span>
                             </div>
                             
                             <div class="detail-item">
@@ -444,7 +444,7 @@
                                     <circle cx="12" cy="12" r="10"></circle>
                                     <polyline points="12 6 12 12 16 14"></polyline>
                                 </svg>
-                                <span>Status: ${flight.Flight_Status}</span>
+                                <span>Status: ${escapeHtml(flight.Flight_Status)}</span>
                             </div>
                         </div>
                         

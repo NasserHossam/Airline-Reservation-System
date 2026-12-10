@@ -317,7 +317,7 @@
             const section = document.createElement('div');
             section.className = 'class-section';
             section.innerHTML = `
-                <div class="section-label">${selectedFlight.ticketType} Class</div>
+                <div class="section-label">${escapeHtml(selectedFlight.ticketType)} Class</div>
                 <div class="seats-grid" id="seatsGrid"></div>
             `;
             
@@ -349,8 +349,8 @@
                     rowHTML += `
                         <div class="seat ${statusClass}" 
                              data-seat-id="${seat.SeatID}"
-                             data-seat-number="${seat.Seat_Number}"
-                             data-seat-class="${seat.Seat_Class}"
+                             data-seat-number="${escapeHtml(seat.Seat_Number)}"
+                             data-seat-class="${escapeHtml(seat.Seat_Class)}"
                              ${isBooked ? 'data-booked="true"' : ''}>
                             <div class="seat-label">${letter}</div>
                         </div>
@@ -431,8 +431,8 @@
                     <div class="seat-visual">
                         <div class="seat-icon selected"></div>
                     </div>
-                    <p><strong>Seat ${selectedSeat.seatNumber}</strong></p>
-                    <p class="seat-class">${selectedSeat.seatClass} Class</p>
+                    <p><strong>Seat ${escapeHtml(selectedSeat.seatNumber)}</strong></p>
+                    <p class="seat-class">${escapeHtml(selectedSeat.seatClass)} Class</p>
                 `;
 
                 confirmBtn.disabled = false;
