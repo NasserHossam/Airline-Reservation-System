@@ -532,3 +532,15 @@ input:checked + .slider:before {
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+.booking-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn-pass {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 2px solid var(--brand);
+    color: var(--brand);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.btn-pass:hover { background: var(--brand); color: #fff; }

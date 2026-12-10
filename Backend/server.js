@@ -1202,6 +1202,25 @@ app.get('/api/bookings/:bookingId/boarding-pass', authenticateToken, async (req,
     }
 });
 
+// Every booking made on this account (all travellers), newest first.
+app.get('/api/bookings/mine', authenticateToken, async (req, res) => {
+    try {
+        const [ids] = await pdb.query(
+            `SELECT b.BookingID FROM Booking b
+             INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
+             WHERE p.Email = ? ORDER BY b.Booking_Date DESC, b.BookingID DESC`,
+            [req.user.email]
+        );
+        const order = ids.map((r) => r.BookingID);
+        const rows = await loadTickets(pdb, order);
+        rows.sort((a, b) => order.indexOf(a.BookingID) - order.indexOf(b.BookingID));
+        res.json({ bookings: rows });
+    } catch (err) {
+        console.error('Error loading bookings:', err);
+        res.status(500).json({ message: 'Error fetching bookings' });
+    }
+});
+
 // Tickets of an order, for the confirmation page (owner or admin).
 app.post('/api/bookings/tickets', authenticateToken, async (req, res) => {
     const ids = (Array.isArray(req.body.bookingIds) ? req.body.bookingIds : [])

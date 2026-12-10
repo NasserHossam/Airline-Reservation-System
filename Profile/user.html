@@ -311,25 +311,10 @@
         async function loadMyBookings() {
             const listEl = document.getElementById('bookingsList');
             try {
-                const passengerRes = await fetch(`${API_BASE_URL}/passengers/by-email/${encodeURIComponent(user.email)}`, {
-                    headers: authHeaders()
-                });
-
-                if (passengerRes.status === 404) {
-                    listEl.innerHTML = '<p style="opacity:.7;">You haven\'t made any bookings yet.</p>';
-                    return;
-                }
-
-                const passengerData = await passengerRes.json();
-                if (!passengerRes.ok) throw new Error(passengerData.message || 'Could not resolve passenger record');
-
-                const bookingsRes = await fetch(`${API_BASE_URL}/bookings/passenger/${passengerData.passenger.PassengerID}`, {
-                    headers: authHeaders()
-                });
-                const bookingsData = await bookingsRes.json();
-                if (!bookingsRes.ok) throw new Error(bookingsData.message || 'Could not load bookings');
-
-                renderBookings(bookingsData.bookings);
+                const res = await fetch(`${API_BASE_URL}/bookings/mine`, { headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Could not load bookings');
+                renderBookings(data.bookings);
             } catch (error) {
                 console.error('Error loading bookings:', error);
                 listEl.innerHTML = '<p style="opacity:.7;">Could not load your bookings right now.</p>';
@@ -353,12 +338,14 @@
                     <div class="booking-item" data-booking-id="${b.BookingID}">
                         <div class="booking-item-info">
                             <h4>${escapeHtml(b.Flight_Number)} · ${escapeHtml(b.Origin)} → ${escapeHtml(b.Destination)}</h4>
-                            <p>${flightDate} &nbsp;•&nbsp; Seat ${escapeHtml(b.Seat_Number || 'N/A')} &nbsp;•&nbsp; ${escapeHtml(b.Type_Name)}</p>
+                            <p>${escapeHtml(b.Fname)} ${escapeHtml(b.Lname)} &nbsp;•&nbsp; ${flightDate} &nbsp;•&nbsp; Seat ${escapeHtml(b.Seat_Number || 'N/A')} &nbsp;•&nbsp; ${escapeHtml(b.Type_Name)}</p>
                             <p>$${Number(b.Total_Amount).toFixed(2)} &nbsp;•&nbsp;
                                 <span class="booking-status ${escapeHtml(statusClass)}">${escapeHtml(b.Booking_Status)}</span>
                             </p>
                         </div>
-                        ${canCancel ? `<button class="btn-cancel-booking" onclick="cancelBooking(${b.BookingID})">Cancel Booking</button>` : ''}
+                        <div class="booking-actions">
+                            ${canCancel ? `<a class="btn-pass" href="../ticket/ticket.html?ids=${b.BookingID}">Boarding pass</a><button class="btn-cancel-booking" onclick="cancelBooking(${b.BookingID})">Cancel Booking</button>` : ''}
+                        </div>
                     </div>
                 `;
             }).join('');
