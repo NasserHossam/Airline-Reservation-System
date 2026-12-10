@@ -160,3 +160,12 @@ body {
     .header, .toolbar, .success-message, .next-steps, .pdf-btn, .stepper, .theme-toggle { display: none !important; }
     .pass { box-shadow: none; break-inside: avoid; border: 1px solid #999; }
 }
+
+/* ---------- Check-in ---------- */
+.checkin { margin-top: 6px; text-align: center; font-size: 13px; font-weight: 700; }
+.checkin.note { color: var(--muted); font-weight: 600; font-size: 12px; max-width: 150px; }
+.checkin.note.bad { color: #dc2626; }
+.checkin.done { color: #16a34a; background: rgb(34 197 94 / 0.14); padding: 6px 12px; border-radius: 999px; }
+.checkin-btn { padding: 9px 16px; border-radius: 9px; border: none; background: #16a34a; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.checkin-btn:hover:not(:disabled) { background: #15803d; }
+.checkin-btn:disabled { opacity: 0.6; cursor: wait; }

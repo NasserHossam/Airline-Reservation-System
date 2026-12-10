@@ -140,6 +140,7 @@
                     <img class="qr" alt="QR code for this boarding pass" width="120" height="120">
                     <div class="seat-label">Seat</div>
                     <div class="seat"></div>
+                    <div class="checkin"></div>
                     <button type="button" class="pdf-btn">Download PDF</button>
                 </div>`;
             el.querySelector('.o').textContent = t.Origin;
@@ -161,7 +162,37 @@
             const btn = el.querySelector('.pdf-btn');
             if (cancelled) btn.hidden = true;
             else btn.addEventListener('click', () => downloadPdf(t, btn));
+            if (!cancelled) renderCheckIn(el.querySelector('.checkin'), t);
             return el;
+        }
+
+        // Check-in: a button while the window is open, a note before and after it.
+        function renderCheckIn(box, t) {
+            const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+            const now = new Date();
+            box.innerHTML = '';
+            if (t.Flight_Status === 'Cancelled') { box.textContent = 'Flight cancelled'; box.className = 'checkin note bad'; return; }
+            if (Number(t.Checked_In)) { box.textContent = '✓ Checked in'; box.className = 'checkin done'; return; }
+            if (now < new Date(t.CheckIn_Opens)) { box.textContent = 'Check-in opens ' + when(t.CheckIn_Opens); box.className = 'checkin note'; return; }
+            if (now > new Date(t.CheckIn_Closes)) { box.textContent = 'Check-in closed'; box.className = 'checkin note'; return; }
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'checkin-btn'; b.textContent = 'Check in now';
+            b.addEventListener('click', async () => {
+                b.disabled = true; b.textContent = 'Checking in…';
+                try {
+                    const res = await fetch(`${API_BASE_URL}/bookings/${t.BookingID}/check-in`, { method: 'PUT', headers: { Authorization: `Bearer ${token}` } });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.message || 'Could not check in');
+                    t.Checked_In = 1;
+                    toast(data.message, 'success');
+                    renderCheckIn(box, t);
+                } catch (err) {
+                    toast(err.message, 'error');
+                    b.disabled = false; b.textContent = 'Check in now';
+                }
+            });
+            box.className = 'checkin';
+            box.appendChild(b);
         }
 
         // The PDF endpoint needs the login token, so fetch it and save the blob.

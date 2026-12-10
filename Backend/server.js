@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const dns = require('dns').promises;
 const { buildBoardingPassPdf, ticketQrDataUrl } = require('./boardingPass');
 const { ensureSchema } = require('./schema');
+const { registerFeatureRoutes, checkInWindow } = require('./features');
 const { BAGGAGE, MEALS, includedBaggage, priceExtras } = require('./extras');
 const { sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured } = require('./mailer');
 
@@ -1007,10 +1008,11 @@ async function loadTickets(db, bookingIds) {
             f.FlightID, f.Flight_Number, f.Flight_Date, f.Departure_Time, f.Arrival_Time,
             orig.IATA_Code AS Origin, orig.City AS OriginCity,
             dest.IATA_Code AS Destination, dest.City AS DestCity,
-            s.Seat_Number, tt.Type_Name, pay.TransactionID
+            s.Seat_Number, tt.Type_Name, pay.TransactionID, fst.Status_Name AS Flight_Status
          FROM Booking b
          INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
          INNER JOIN Flight f ON b.FlightID = f.FlightID
+         INNER JOIN Flight_Status fst ON f.FlightStatusID = fst.FlightStatusID
          INNER JOIN Route r ON f.RouteID = r.RouteID
          INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
          INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
@@ -1022,7 +1024,10 @@ async function loadTickets(db, bookingIds) {
          ORDER BY f.Departure_Time, b.BookingID`,
         [bookingIds]
     );
-    return rows;
+    return rows.map((r) => {
+        const w = checkInWindow(r.Departure_Time);
+        return { ...r, CheckIn_Opens: w.opens, CheckIn_Closes: w.closes };
+    });
 }
 
 // Validates and books one ticket inside the caller's transaction.
@@ -1778,6 +1783,11 @@ app.post('/api/contact', contactLimiter,
 app.get('/api/test', (req, res) => {
     res.json({ message: 'Backend is working with airlines_aid database!' });
 });
+
+// Wraps an async route so a thrown HttpError or any failure reaches the error handler below
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+registerFeatureRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, isAdmin, sameEmail, loadTickets, wrap });
 
 // Extras price list (baggage and meals), used by the passenger and payment pages
 app.get('/api/extras', (req, res) => {
