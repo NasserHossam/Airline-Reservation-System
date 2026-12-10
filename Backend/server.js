@@ -1397,6 +1397,58 @@ app.get('/api/dashboard/recent-flights', authenticateToken, (req, res) => {
 });
 
 
+// ==================== ADMIN: ANALYTICS ====================
+app.get('/api/admin/analytics', authenticateToken, requireAdmin, async (req, res) => {
+    try {
+        const [revenue] = await pdb.query(
+            `SELECT DATE_FORMAT(Booking_Date, '%Y-%m-%d') AS day, COUNT(*) AS bookings, SUM(Total_Amount) AS revenue
+             FROM Booking
+             WHERE Booking_Status <> 'Cancelled' AND Booking_Date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
+             GROUP BY day ORDER BY day`
+        );
+        const [routes] = await pdb.query(
+            `SELECT CONCAT(orig.IATA_Code, ' → ', dest.IATA_Code) AS route, COUNT(*) AS bookings
+             FROM Booking b
+             INNER JOIN Flight f ON b.FlightID = f.FlightID
+             INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             WHERE b.Booking_Status <> 'Cancelled'
+             GROUP BY route ORDER BY bookings DESC LIMIT 8`
+        );
+        const [occupancy] = await pdb.query(
+            `SELECT f.Flight_Number AS flight,
+                    CONCAT(orig.IATA_Code, ' → ', dest.IATA_Code) AS route,
+                    COUNT(CASE WHEN fls.Is_Booked = 1 THEN 1 END) AS booked,
+                    COUNT(fls.FlightSeatID) AS total
+             FROM Flight f
+             INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             LEFT JOIN Flight_Seat fls ON f.FlightID = fls.FlightID
+             WHERE f.Flight_Date >= CURDATE()
+             GROUP BY f.FlightID, f.Flight_Number, route, f.Flight_Date
+             HAVING total > 0
+             ORDER BY f.Flight_Date, f.Flight_Number LIMIT 12`
+        );
+        const [[totals]] = await pdb.query(
+            `SELECT COALESCE(SUM(CASE WHEN Booking_Status <> 'Cancelled' THEN Total_Amount END), 0) AS revenue,
+                    COUNT(CASE WHEN Booking_Status <> 'Cancelled' THEN 1 END) AS bookings,
+                    COUNT(CASE WHEN Booking_Status = 'Cancelled' THEN 1 END) AS cancelled
+             FROM Booking`
+        );
+        res.json({
+            revenue: revenue.map((r) => ({ day: r.day, bookings: Number(r.bookings), revenue: Number(r.revenue) })),
+            routes: routes.map((r) => ({ route: r.route, bookings: Number(r.bookings) })),
+            occupancy: occupancy.map((r) => ({ flight: r.flight, route: r.route, booked: Number(r.booked), total: Number(r.total) })),
+            totals: { revenue: Number(totals.revenue), bookings: Number(totals.bookings), cancelled: Number(totals.cancelled) }
+        });
+    } catch (err) {
+        console.error('Analytics error:', err);
+        res.status(500).json({ message: 'Error loading analytics' });
+    }
+});
+
 // ==================== ADMIN: LOOKUPS FOR FLIGHT FORM ====================
 // Used to populate route/aircraft/status dropdowns in the admin panel.
 app.get('/api/admin/lookups', authenticateToken, requireAdmin, (req, res) => {

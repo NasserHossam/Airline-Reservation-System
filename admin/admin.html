@@ -46,6 +46,22 @@
                 </div>
             </div>
 
+            <!-- Charts -->
+            <section class="charts" aria-label="Analytics">
+                <div class="chart-card wide">
+                    <h3>Revenue, last 30 days <span class="chart-total" id="revTotal"></span></h3>
+                    <div id="revenueChart" class="chart-body"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Bookings per route</h3>
+                    <div id="routeChart" class="chart-body"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Seats sold, upcoming flights</h3>
+                    <div id="occupancyChart" class="chart-body"></div>
+                </div>
+            </section>
+
             <!-- Tabs -->
             <div class="admin-tabs">
                 <button class="tab-btn active" data-tab="flights">Flights</button>
@@ -266,6 +282,82 @@
             }
         }
 
+        // ==================== CHARTS ====================
+        const SVGNS = 'http://www.w3.org/2000/svg';
+        const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
+
+        function emptyNote(el, text) { el.innerHTML = ''; const p = document.createElement('p'); p.className = 'chart-empty'; p.textContent = text; el.appendChild(p); }
+
+        function drawRevenue(el, rows) {
+            if (!rows.length) { emptyNote(el, 'No bookings in the last 30 days.'); return; }
+            // one point per day, gaps filled with zero
+            const byDay = new Map(rows.map(r => [r.day, r.revenue]));
+            const days = [];
+            for (let i = 29; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
+            const vals = days.map(d => byDay.get(d) || 0);
+            const max = Math.max(...vals, 1);
+            const W = 640, H = 200, padL = 46, padB = 24, padT = 10, padR = 8;
+            const bw = (W - padL - padR) / days.length;
+            const svg = document.createElementNS(SVGNS, 'svg');
+            svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+            svg.setAttribute('role', 'img');
+            svg.setAttribute('aria-label', 'Revenue per day for the last 30 days');
+            [0, 0.5, 1].forEach(t => {
+                const y = padT + (H - padT - padB) * (1 - t);
+                const line = document.createElementNS(SVGNS, 'line');
+                line.setAttribute('x1', padL); line.setAttribute('x2', W - padR); line.setAttribute('y1', y); line.setAttribute('y2', y); line.setAttribute('class', 'grid');
+                const txt = document.createElementNS(SVGNS, 'text');
+                txt.setAttribute('x', padL - 6); txt.setAttribute('y', y + 4); txt.setAttribute('text-anchor', 'end'); txt.setAttribute('class', 'axis'); txt.textContent = money(max * t);
+                svg.append(line, txt);
+            });
+            vals.forEach((v, i) => {
+                const h = (H - padT - padB) * (v / max);
+                const rect = document.createElementNS(SVGNS, 'rect');
+                rect.setAttribute('x', padL + i * bw + 1.5); rect.setAttribute('width', Math.max(bw - 3, 1));
+                rect.setAttribute('y', H - padB - h); rect.setAttribute('height', h); rect.setAttribute('rx', 2); rect.setAttribute('class', 'bar');
+                const title = document.createElementNS(SVGNS, 'title'); title.textContent = `${days[i]}: ${money(v)}`;
+                rect.appendChild(title); svg.appendChild(rect);
+            });
+            [0, 14, 29].forEach(i => {
+                const txt = document.createElementNS(SVGNS, 'text');
+                txt.setAttribute('x', padL + i * bw + bw / 2); txt.setAttribute('y', H - 6); txt.setAttribute('text-anchor', i === 0 ? 'start' : i === 29 ? 'end' : 'middle'); txt.setAttribute('class', 'axis');
+                txt.textContent = new Date(days[i] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                svg.appendChild(txt);
+            });
+            el.innerHTML = ''; el.appendChild(svg);
+        }
+
+        function drawHBars(el, items, label, value, fmt, maxOverride) {
+            if (!items.length) { emptyNote(el, 'Nothing to show yet.'); return; }
+            const max = maxOverride || Math.max(...items.map(value), 1);
+            el.innerHTML = '';
+            const list = document.createElement('div'); list.className = 'hbars';
+            items.forEach(it => {
+                const row = document.createElement('div'); row.className = 'hbar';
+                const name = document.createElement('span'); name.className = 'hb-name'; name.textContent = label(it);
+                const track = document.createElement('span'); track.className = 'hb-track';
+                const fill = document.createElement('span'); fill.className = 'hb-fill'; fill.style.width = Math.max(value(it) / max * 100, 1.5) + '%';
+                track.appendChild(fill);
+                const val = document.createElement('span'); val.className = 'hb-val'; val.textContent = fmt(it);
+                row.append(name, track, val); list.appendChild(row);
+            });
+            el.appendChild(list);
+        }
+
+        async function loadCharts() {
+            try {
+                const res = await fetch(`${API_BASE_URL}/admin/analytics`, { headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message);
+                document.getElementById('revTotal').textContent = `${money(data.totals.revenue)} total · ${data.totals.bookings} booking${data.totals.bookings === 1 ? '' : 's'} · ${data.totals.cancelled} cancelled`;
+                drawRevenue(document.getElementById('revenueChart'), data.revenue);
+                drawHBars(document.getElementById('routeChart'), data.routes, r => r.route, r => r.bookings, r => r.bookings);
+                drawHBars(document.getElementById('occupancyChart'), data.occupancy, o => `${o.flight} ${o.route}`, o => o.booked, o => `${o.booked}/${o.total}`, null);
+            } catch (e) {
+                ['revenueChart', 'routeChart', 'occupancyChart'].forEach(id => emptyNote(document.getElementById(id), 'Could not load analytics.'));
+            }
+        }
+
         // ==================== FLIGHTS ====================
         async function loadFlights() {
             const tbody = document.getElementById('flightsTableBody');
@@ -399,6 +491,7 @@
                     closeFlightModal();
                     loadFlights();
                     loadStats();
+                    loadCharts();
                 } else {
                     alert(data.message || 'Failed to save flight');
                 }
@@ -424,6 +517,7 @@
                 if (res.ok) {
                     loadFlights();
                     loadStats();
+                    loadCharts();
                 } else {
                     alert(data.message || 'Failed to delete flight');
                 }
@@ -499,6 +593,7 @@
 
         // ==================== INIT ====================
         loadStats();
+        loadCharts();
         loadLookups();
         loadFlights();
         loadBookings();

@@ -415,3 +415,23 @@ tr:last-child td {
     .nav-menu { display: none; }
     .form-row.two-col { grid-template-columns: 1fr; }
 }
+
+/* ---------- Charts ---------- */
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 30px; }
+.chart-card { background: var(--surface); border-radius: 16px; padding: 20px 24px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); min-width: 0; }
+.chart-card.wide { grid-column: 1 / -1; }
+.chart-card h3 { font-size: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.chart-total { font-size: 13px; font-weight: 500; color: var(--muted); }
+.chart-body svg { width: 100%; height: auto; display: block; }
+.chart-body .grid { stroke: var(--border); stroke-width: 1; }
+.chart-body .axis { fill: var(--muted); font-size: 11px; }
+.chart-body .bar { fill: var(--brand); }
+.chart-body .bar:hover { opacity: 0.75; }
+.chart-empty { color: var(--muted); padding: 24px 0; text-align: center; }
+.hbars { display: grid; gap: 10px; }
+.hbar { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
+.hb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-track { height: 10px; border-radius: 6px; background: var(--bg-soft); overflow: hidden; }
+.hb-fill { display: block; height: 100%; border-radius: 6px; background: var(--brand); }
+.hb-val { font-weight: 700; min-width: 36px; text-align: right; }
+@media (max-width: 760px) { .charts { grid-template-columns: 1fr; } }
