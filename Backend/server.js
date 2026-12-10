@@ -755,6 +755,7 @@ app.get('/api/flights/search', (req, res) => {
         INNER JOIN Seat st ON st.AircraftID = f.AircraftID AND st.Seat_Class = tt.Type_Name
         INNER JOIN Flight_Seat fls ON fls.FlightID = f.FlightID AND fls.SeatID = st.SeatID
         WHERE fs.Status_Name IN ('Scheduled', 'Boarding')
+          AND f.Departure_Time > NOW()
     `;
 
     const params = [];
@@ -988,7 +989,7 @@ app.post('/api/bookings/create', authenticateToken, async (req, res) => {
 
         // The flight must exist and still be open for booking.
         const [flightRows] = await conn.query(
-            `SELECT f.AircraftID, fs.Status_Name
+            `SELECT f.AircraftID, f.Departure_Time, fs.Status_Name
              FROM Flight f
              INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
              WHERE f.FlightID = ?`,
@@ -997,6 +998,10 @@ app.post('/api/bookings/create', authenticateToken, async (req, res) => {
         if (flightRows.length === 0) throw new HttpError(404, 'Flight not found');
         if (!BOOKABLE_STATUSES.includes(flightRows[0].Status_Name)) {
             throw new HttpError(400, `This flight is not open for booking (${flightRows[0].Status_Name})`);
+        }
+
+        if (new Date(flightRows[0].Departure_Time) <= new Date()) {
+            throw new HttpError(400, 'This flight has already departed');
         }
 
         // The seat must be on this flight's aircraft.
