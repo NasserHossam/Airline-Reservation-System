@@ -169,6 +169,36 @@
         }
 
         // ---------------------------------------------------------------
+        // Live sync: other travellers book seats while this page is open
+        // ---------------------------------------------------------------
+        async function refreshSeats() {
+            if (document.hidden || !trip.legs[legIndex] || document.getElementById('plane').hidden) return;
+            const leg = trip.legs[legIndex], i = legIndex;
+            try {
+                const res = await fetch(`${API_BASE_URL}/flights/${leg.flightId}/seats`);
+                if (!res.ok) return;
+                const fresh = (await res.json()).seats || [];
+                const old = seatCache[leg.flightId] || [];
+                const changed = fresh.length !== old.length || fresh.some((s, k) => s.SeatID !== old[k].SeatID || s.Is_Booked !== old[k].Is_Booked);
+                if (!changed || i !== legIndex) return;
+                seatCache[leg.flightId] = fresh;
+                const free = new Set(fresh.filter(s => !s.Is_Booked).map(s => s.SeatID));
+                const lost = trip.seats[i].filter(s => !free.has(s.seatId));
+                if (lost.length) {
+                    trip.seats[i] = trip.seats[i].filter(s => free.has(s.seatId));
+                    toast(`Seat ${lost.map(s => s.seatNumber).join(', ')} was just taken. Please pick another.`, 'error');
+                }
+                const y = window.scrollY;
+                drawCabins(fresh, leg);
+                window.scrollTo(0, y);
+                renderTabs();
+                updateSummary();
+            } catch (e) { /* offline for a moment: try again on the next tick */ }
+        }
+        setInterval(refreshSeats, 5000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshSeats(); });
+
+        // ---------------------------------------------------------------
         // Seat map
         // ---------------------------------------------------------------
         function splitIntoGroups(rowSeats) {
