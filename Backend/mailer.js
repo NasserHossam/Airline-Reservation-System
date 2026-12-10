@@ -106,6 +106,8 @@ async function sendBookingConfirmationEmail(tickets, toAddress, pdfs = []) {
                 ${row('Date', formatDate(t.Flight_Date))}
                 ${row('Departure', formatTime(t.Departure_Time))}
                 ${row('Seat', `${esc(t.Seat_Number || 'N/A')} (${esc(t.Type_Name)})`)}
+                ${Number(t.Baggage_Kg) > 0 ? row('Extra baggage', `+${esc(t.Baggage_Kg)} kg`) : ''}
+                ${t.Meal && t.Meal !== 'Standard' ? row('Meal', esc(t.Meal)) : ''}
                 ${row('Booking number', `#${esc(t.BookingID)}`)}
             </table>
         </div>`).join('');

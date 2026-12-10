@@ -12,6 +12,8 @@ const { body, validationResult } = require('express-validator');
 const crypto = require('crypto');
 const dns = require('dns').promises;
 const { buildBoardingPassPdf, ticketQrDataUrl } = require('./boardingPass');
+const { ensureSchema } = require('./schema');
+const { BAGGAGE, MEALS, includedBaggage, priceExtras } = require('./extras');
 const { sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured } = require('./mailer');
 
 // Fail fast with a clear message if required env vars are missing,
@@ -1000,6 +1002,7 @@ async function loadTickets(db, bookingIds) {
     const [rows] = await db.query(
         `SELECT
             b.BookingID, b.Booking_Date, b.Booking_Status, b.Total_Amount,
+            b.Checked_In, b.Checked_In_At, b.Baggage_Kg, b.Meal, b.Extras_Amount,
             p.PassengerID, p.Fname, p.Lname, p.Email,
             f.FlightID, f.Flight_Number, f.Flight_Date, f.Departure_Time, f.Arrival_Time,
             orig.IATA_Code AS Origin, orig.City AS OriginCity,
@@ -1025,6 +1028,8 @@ async function loadTickets(db, bookingIds) {
 // Validates and books one ticket inside the caller's transaction.
 async function bookOneTicket(conn, user, item, paymentMethodId, orderRef, index) {
     const { passengerId, flightId, seatId, ticketTypeId } = item;
+    const extras = priceExtras(item.baggageKg, item.meal);
+    if (!extras) throw new HttpError(400, 'Invalid baggage or meal choice');
 
     // The passenger must belong to the logged-in user (or the caller is an admin).
     const [passengerRows] = await conn.query('SELECT Email FROM Passenger WHERE PassengerID = ?', [passengerId]);
@@ -1071,12 +1076,12 @@ async function bookOneTicket(conn, user, item, paymentMethodId, orderRef, index)
     );
     if (lockRows[0].Is_Booked) throw new HttpError(409, `Seat ${seatRows[0].Seat_Number} was just taken by someone else. Please pick another seat.`);
 
-    const totalAmount = Math.round((Number(ticketRows[0].Base_Fare) + BOOKING_TAX) * 100) / 100;
+    const totalAmount = Math.round((Number(ticketRows[0].Base_Fare) + BOOKING_TAX + extras.amount) * 100) / 100;
 
     const [bookingResult] = await conn.query(
-        `INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID)
-         VALUES (?, ?, 'Confirmed', ?, ?)`,
-        [passengerId, flightId, totalAmount, ticketTypeId]
+        `INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID, Baggage_Kg, Meal, Extras_Amount)
+         VALUES (?, ?, 'Confirmed', ?, ?, ?, ?, ?)`,
+        [passengerId, flightId, totalAmount, ticketTypeId, extras.baggageKg, extras.meal, extras.amount]
     );
     const bookingId = bookingResult.insertId;
 
@@ -1107,9 +1112,11 @@ async function createOrder(req, rawItems, rawPaymentMethodId) {
         seatId: parseInt(it && it.seatId, 10),
         ticketTypeId: parseInt(it && it.ticketTypeId, 10)
     }));
+    const extrasOf = (it) => ({ baggageKg: parseInt((it && it.baggageKg) || 0, 10), meal: String((it && it.meal) || 'Standard') });
     if (items.some((it) => Object.values(it).some((n) => !Number.isInteger(n)))) {
         throw new HttpError(400, 'All fields are required');
     }
+    items.forEach((it, i) => Object.assign(it, extrasOf(rawItems[i])));
     // Same seat twice, or the same traveller twice on one flight: reject up front.
     const seatKeys = new Set(items.map((it) => `${it.flightId}:${it.seatId}`));
     const paxKeys = new Set(items.map((it) => `${it.flightId}:${it.passengerId}`));
@@ -1772,6 +1779,11 @@ app.get('/api/test', (req, res) => {
     res.json({ message: 'Backend is working with airlines_aid database!' });
 });
 
+// Extras price list (baggage and meals), used by the passenger and payment pages
+app.get('/api/extras', (req, res) => {
+    res.json({ baggage: BAGGAGE, meals: MEALS, included: { Economy: includedBaggage('Economy'), Business: includedBaggage('Business') } });
+});
+
 // Unknown API paths get a JSON 404 instead of Express's HTML page
 app.use('/api', (req, res) => {
     res.status(404).json({ message: 'Not found' });
@@ -1788,8 +1800,8 @@ app.use((err, req, res, next) => {
     res.status(500).json({ message: 'Something went wrong on the server' });
 });
 
-// Start server
-app.listen(PORT, () => {
+// Start server (after the database has every column the features need)
+ensureSchema(pdb).catch((err) => console.error('Could not upgrade the database:', err.message)).finally(() => app.listen(PORT, () => {
     console.log(`Server is running on http://localhost:${PORT}`);
     console.log(`Connected to database: airlines_aid`);
-});
+}));

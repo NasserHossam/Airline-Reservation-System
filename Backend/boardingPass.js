@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
+const { includedBaggage } = require('./extras');
 
 const BRAND = '#2563eb';
 const BRAND_DARK = '#1e3a8a';
@@ -67,18 +68,23 @@ async function buildBoardingPassPdf(t) {
         doc.fillColor(INK).font('Helvetica-Bold').fontSize(13).text(String(value), x, y + 12, { width: 120, lineBreak: false });
     };
     cell('Passenger', `${t.Fname} ${t.Lname}`.trim(), 24, 160);
-    cell('Flight', t.Flight_Number, 232, 160);
+    cell('Flight', t.Flight_Number, 170, 160);
+    cell('Baggage', `${includedBaggage(t.Type_Name) + Number(t.Baggage_Kg || 0)} kg`, 290, 160);
     cell('Date', dateFmt(t.Flight_Date), 24, 200);
     cell('Boarding', timeFmt(boarding), 190, 200);
     cell('Departs', timeFmt(departs), 290, 200);
     doc.fillColor(MUTED).font('Helvetica').fontSize(7.5)
-        .text(`Booking #${t.BookingID}   |   ${t.TransactionID || ''}`, 24, H - 20, { lineBreak: false });
+        .text(`Booking #${t.BookingID}   |   ${t.TransactionID || ''}   |   Meal: ${t.Meal || 'Standard'}`, 24, H - 20, { lineBreak: false });
 
     // Tear-off stub
     doc.save().dash(4, { space: 3 }).moveTo(stubX, 58).lineTo(stubX, H).lineWidth(1).strokeColor('#cbd5e1').stroke().undash().restore();
     doc.image(qr, stubX + 26, 76, { width: 104 });
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('SEAT', stubX + 16, 196, { width: W - stubX - 32, align: 'center', lineBreak: false });
-    doc.fillColor(BRAND_DARK).font('Helvetica-Bold').fontSize(28).text(t.Seat_Number || '-', stubX + 16, 206, { width: W - stubX - 32, align: 'center', lineBreak: false });
+    if (t.Checked_In) {
+        doc.roundedRect(stubX + 36, 182, 84, 14, 3).fill('#16a34a');
+        doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8).text('CHECKED IN', stubX + 36, 186, { width: 84, align: 'center', lineBreak: false });
+    }
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('SEAT', stubX + 16, 202, { width: W - stubX - 32, align: 'center', lineBreak: false });
+    doc.fillColor(BRAND_DARK).font('Helvetica-Bold').fontSize(28).text(t.Seat_Number || '-', stubX + 16, 212, { width: W - stubX - 32, align: 'center', lineBreak: false });
 
     doc.end();
     return done;

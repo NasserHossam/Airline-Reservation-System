@@ -131,6 +131,8 @@
                         <div><dt>Boarding</dt><dd class="bd"></dd></div>
                         <div><dt>Departs</dt><dd class="dp"></dd></div>
                         <div><dt>Class</dt><dd class="cl"></dd></div>
+                        <div><dt>Baggage</dt><dd class="bg"></dd></div>
+                        <div><dt>Meal</dt><dd class="ml"></dd></div>
                     </dl>
                     <p class="ref"></p>
                 </div>
@@ -150,6 +152,9 @@
             el.querySelector('.bd').textContent = fmtTime(boarding);
             el.querySelector('.dp').textContent = fmtTime(departs);
             el.querySelector('.cl').textContent = t.Type_Name;
+            const included = { Economy: 20, Business: 30 }[t.Type_Name] || 20;
+            el.querySelector('.bg').textContent = `${included + Number(t.Baggage_Kg || 0)} kg`;
+            el.querySelector('.ml').textContent = t.Meal || 'Standard';
             el.querySelector('.ref').textContent = `Booking #${t.BookingID}${t.TransactionID ? '  ·  ' + t.TransactionID : ''}${cancelled ? '  ·  CANCELLED' : ''}`;
             el.querySelector('.seat').textContent = t.Seat_Number || '-';
             el.querySelector('.qr').src = t.QR;

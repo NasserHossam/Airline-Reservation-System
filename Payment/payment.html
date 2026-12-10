@@ -158,6 +158,7 @@
                 <div class="summary-card">
                     <h4>Price</h4>
                     <div class="price-item"><span id="fareLabel">Fares</span><span id="fareValue">-</span></div>
+                    <div class="price-item"><span>Extras</span><span id="extrasValue">-</span></div>
                     <div class="price-item"><span>Taxes &amp; fees</span><span id="taxValue">-</span></div>
                     <div class="price-divider"></div>
                     <div class="price-item total"><span>Total</span><span id="totalPrice">-</span></div>
@@ -177,6 +178,7 @@
     <script src="../shared/config.js?v=20261210"></script>
     <script>
         let trip = null;
+        let extrasList = { baggage: [], meals: [] };
         const TAXES_AND_FEES = 25.00;
         const fmtDate = (d) => new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
         const fmtTime = (d) => new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
@@ -189,14 +191,17 @@
                 trip.seats.every(x => x.length === trip.passengers);
             if (!localStorage.getItem('token')) { alert('You are not logged in. Redirecting to login page...'); window.location.href = '../Login/login.html'; return; }
             if (!ready) { alert('Your booking details are incomplete. Please start again.'); window.location.href = '../booking/booking.html'; return; }
+            fetch(`${API_BASE_URL}/extras`).then(r => r.json()).then(d => { extrasList = d; renderSummary(true); }).catch(() => {});
             renderSummary();
         });
 
-        function renderSummary() {
+        function renderSummary(totalsOnly) {
             const cards = document.getElementById('legCards');
+            if (!totalsOnly) cards.innerHTML = '';
             let fares = 0;
             trip.legs.forEach((leg, i) => {
                 fares += parseFloat(leg.fare) * trip.passengers;
+                if (totalsOnly) return;
                 const card = document.createElement('div');
                 card.className = 'summary-card';
                 card.innerHTML = '<h4></h4><div class="summary-item"><span class="label">Route</span><span class="value r"></span></div>' +
@@ -210,7 +215,7 @@
             });
 
             const list = document.getElementById('paxSummary');
-            trip.passengerList.forEach((p, pi) => {
+            if (!totalsOnly) trip.passengerList.forEach((p, pi) => {
                 const li = document.createElement('li');
                 li.innerHTML = '<span class="pn"></span><span class="ps"></span>';
                 li.querySelector('.pn').textContent = `${p.firstName} ${p.lastName}`;
@@ -218,11 +223,15 @@
                 list.appendChild(li);
             });
 
+            const bag = (kg) => ((extrasList.baggage || []).find(b => String(b.kg) === String(kg)) || { price: 0 }).price;
+            const meal = (id) => ((extrasList.meals || []).find(m => m.id === id) || { price: 0 }).price;
+            const extras = trip.passengerList.reduce((s, p) => s + bag(p.baggageKg || 0) + meal(p.meal || 'Standard'), 0) * trip.legs.length;
+            document.getElementById('extrasValue').textContent = extras ? money(extras) : 'None';
             const taxes = TAXES_AND_FEES * trip.passengers * trip.legs.length;
             document.getElementById('fareLabel').textContent = `Fares (${trip.passengers} × ${trip.legs.length === 2 ? 'round trip' : 'one way'})`;
             document.getElementById('fareValue').textContent = money(fares);
             document.getElementById('taxValue').textContent = money(taxes);
-            document.getElementById('totalPrice').textContent = money(fares + taxes);
+            document.getElementById('totalPrice').textContent = money(fares + extras + taxes);
         }
 
         // ---------------------------------------------------------------
@@ -257,7 +266,8 @@
             const items = [];
             trip.legs.forEach((leg, li) => {
                 trip.passengerList.forEach((p, pi) => {
-                    items.push({ passengerId: p.passengerId, flightId: leg.flightId, seatId: trip.seats[li][pi].seatId, ticketTypeId: leg.ticketTypeId });
+                    items.push({ passengerId: p.passengerId, flightId: leg.flightId, seatId: trip.seats[li][pi].seatId, ticketTypeId: leg.ticketTypeId,
+                        baggageKg: p.baggageKg || 0, meal: p.meal || 'Standard' });
                 });
             });
 

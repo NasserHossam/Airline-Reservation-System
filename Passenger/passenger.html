@@ -48,6 +48,7 @@
                 <div class="summary-card">
                     <h4>Price</h4>
                     <div class="price-item"><span id="fareLabel">Fares</span><span id="fareValue">-</span></div>
+                    <div class="price-item"><span>Extras</span><span id="extrasValue">-</span></div>
                     <div class="price-item"><span>Taxes &amp; fees</span><span id="taxValue">-</span></div>
                     <div class="price-divider"></div>
                     <div class="price-item total"><span>Total</span><span id="totalValue">-</span></div>
@@ -114,6 +115,17 @@
                     <input type="date" data-f="expiry">
                 </div>
             </div>
+
+            <div class="form-row extras-row">
+                <div class="form-group">
+                    <label>Extra baggage <span class="optional">(<span class="inc"></span> included)</span></label>
+                    <select data-f="baggage"></select>
+                </div>
+                <div class="form-group">
+                    <label>Meal</label>
+                    <select data-f="meal"></select>
+                </div>
+            </div>
         </fieldset>
     </template>
 
@@ -121,6 +133,8 @@
     <script>
         let trip = null;
         let saved = [];                 // travellers already on this account
+        let extrasList = { baggage: [], meals: [], included: {} };   // price list from the server
+        let fareSum = 0;
         const TAXES_AND_FEES = 25.00;
 
         const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch (e) { return null; } })();
@@ -145,7 +159,13 @@
                 if (res.ok) saved = (await res.json()).passengers || [];
             } catch (e) { /* saved travellers are only a shortcut */ }
 
+            try {
+                const res = await fetch(`${API_BASE_URL}/extras`);
+                if (res.ok) extrasList = await res.json();
+            } catch (e) { /* extras stay at "none" */ }
+
             buildForms();
+            updateTotals();
         });
 
         // ---------------------------------------------------------------
@@ -170,11 +190,26 @@
                 card.querySelector('.s').textContent = trip.seats[i].map(s => s.seatNumber).join(', ');
                 box.appendChild(card);
             });
-            const taxes = TAXES_AND_FEES * trip.passengers * trip.legs.length;
+            fareSum = fares;
             document.getElementById('fareLabel').textContent = `Fares (${trip.passengers} × ${trip.legs.length === 2 ? 'round trip' : 'one way'})`;
-            document.getElementById('fareValue').textContent = money(fares);
+            updateTotals();
+        }
+
+        const bagPrice = (kg) => ((extrasList.baggage || []).find(b => String(b.kg) === String(kg)) || { price: 0 }).price;
+        const mealPrice = (id) => ((extrasList.meals || []).find(m => m.id === id) || { price: 0 }).price;
+
+        // Fares + extras + taxes. Extras are charged on every flight of the trip.
+        function updateTotals() {
+            const legs = trip.legs.length;
+            let extras = 0;
+            document.querySelectorAll('.pax-block').forEach(b => {
+                extras += (bagPrice(field(b, 'baggage').value) + mealPrice(field(b, 'meal').value)) * legs;
+            });
+            const taxes = TAXES_AND_FEES * trip.passengers * legs;
+            document.getElementById('fareValue').textContent = money(fareSum);
+            document.getElementById('extrasValue').textContent = extras ? money(extras) : 'None';
             document.getElementById('taxValue').textContent = money(taxes);
-            document.getElementById('totalValue').textContent = money(fares + taxes);
+            document.getElementById('totalValue').textContent = money(fareSum + extras + taxes);
         }
 
         // ---------------------------------------------------------------
@@ -202,6 +237,20 @@
                 block.dataset.index = i;
                 const seats = trip.seats.map(s => s[i].seatNumber).join(' / ');
                 block.querySelector('.pax-title').textContent = `Passenger ${i + 1} · seat ${seats}`;
+                const bagSel = field(block, 'baggage'), mealSel = field(block, 'meal');
+                (extrasList.baggage || [{ kg: 0, label: 'No extra baggage', price: 0 }]).forEach(b => {
+                    const o = document.createElement('option');
+                    o.value = b.kg; o.textContent = b.price ? `${b.label} (+$${b.price})` : b.label;
+                    bagSel.appendChild(o);
+                });
+                (extrasList.meals || [{ id: 'Standard', label: 'Standard', price: 0 }]).forEach(m => {
+                    const o = document.createElement('option');
+                    o.value = m.id; o.textContent = m.price ? `${m.label} (+$${m.price})` : m.label;
+                    mealSel.appendChild(o);
+                });
+                block.querySelector('.inc').textContent = `${(extrasList.included || {})[trip.legs[0].ticketType] || 20} kg`;
+                bagSel.addEventListener('change', updateTotals);
+                mealSel.addEventListener('change', updateTotals);
                 field(block, 'dob').max = today;
                 field(block, 'expiry').min = today;
 
@@ -293,7 +342,11 @@
                     if (!res.ok) throw new Error(`${p.firstName} ${p.lastName}: ${result.message || 'could not be saved'}`);
                     ids.push(result.passenger.PassengerID);
                 }
-                trip.passengerList = data.map((p, i) => ({ passengerId: ids[i], firstName: p.firstName, lastName: p.lastName }));
+                trip.passengerList = data.map((p, i) => ({
+                    passengerId: ids[i], firstName: p.firstName, lastName: p.lastName,
+                    baggageKg: parseInt(field(blocks[i], 'baggage').value, 10) || 0,
+                    meal: field(blocks[i], 'meal').value || 'Standard'
+                }));
                 localStorage.setItem('trip', JSON.stringify(trip));
                 window.location.href = '../Payment/payment.html';
             } catch (err) {
