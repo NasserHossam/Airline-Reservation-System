@@ -5,8 +5,10 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 ## Features
 
 **Passengers**
-- Sign up, log in, and reset a forgotten password by email
-- Search flights by origin, destination, and date
+- Sign up with **email verification**: a one-time link is emailed and the sign-up page waits, then logs you in automatically once you click it (the domain is checked for mail servers first, so typos like `gmial.com` are rejected)
+- Log in and reset a forgotten password by email
+- Welcome email after verification, plus a working **Contact Us** form that emails the site owner
+- Search upcoming flights by origin, destination, and date (flights that already departed are hidden and cannot be booked)
 - Interactive seat selection with live availability
 - Payment step and e-ticket page
 - Booking history, cancellation, and profile management with booking stats
@@ -14,13 +16,16 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 
 **Admin**
 - Role-protected admin panel
-- Create, update, and delete flights
+- Create, update, and delete flights (changing a flight's aircraft rebuilds its seat map, and is blocked once the flight has bookings)
 - View all bookings and users
 
 **Security**
 - JWT authentication with bcrypt password hashing
 - Rate limiting on auth routes, `helmet` security headers, and input validation (`express-validator`)
-- Database transactions with rollback for signup and booking
+- Ownership checks: users can only see, book for, and cancel their own passengers and bookings
+- Seat row locking (`SELECT ... FOR UPDATE`) so a seat can never be double-booked, on a MySQL connection pool
+- Prices are always read from the database, never trusted from the client
+- Email verification tokens and reset tokens are stored hashed; server text is HTML-escaped on the frontend and in emails
 
 ## Tech Stack
 
@@ -52,11 +57,13 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
 
 | Area | Endpoints |
 |------|-----------|
-| Auth | `POST /api/signup`, `POST /api/login`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` |
+| Auth | `POST /api/signup`, `POST /api/login`, `POST /api/auth/verify-email`, `POST /api/auth/verification-status`, `POST /api/auth/resend-verification`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` |
+| Contact | `POST /api/contact` |
 | Profile | `GET /api/profile/:userId`, `PUT /api/profile/update`, `PUT /api/profile/change-password`, `GET /api/profile/stats/:userId` |
 | Flights | `GET /api/flights/search`, `GET /api/flights/:flightId/seats`, `GET /api/airports` |
+| Passengers | `POST /api/passengers/create`, `GET /api/passengers/by-email/:email` |
 | Bookings | `POST /api/bookings/create`, `GET /api/bookings/passenger/:passengerId`, `PUT /api/bookings/:bookingId/cancel` |
-| Admin | `/api/admin/flights`, `/api/admin/bookings`, `/api/admin/users` |
+| Admin | `/api/admin/flights`, `/api/admin/lookups`, `/api/admin/bookings`, `/api/admin/users` |
 
 ## Project Structure
 
@@ -76,20 +83,28 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
 **Prerequisites:** Node.js 18+ and MySQL 8+
 
 1. **Database:** import `Database/Project.sql` into MySQL (the queries file uses a database named `airlines_aid`).
+   - Already have an older database? Run `Database/migration_email_verification.sql` once to add the email-verification columns (existing users are marked verified).
+   - The sample flights are dated in the past once time passes. Run `Database/refresh_demo_flights.sql` to move them forward (search and booking only accept flights that have not departed).
 2. **Backend configuration:**
    ```
    cd Backend
    cp .env.example .env
    ```
    Edit `.env` with your database credentials, a long random `JWT_SECRET`, `PORT=3000`, and `FRONTEND_URL` (the address you serve the frontend from).
-   To enable booking confirmation emails, fill in the `SMTP_*` variables (for Gmail, use an App Password). If they are left empty, the app still runs and emails are skipped.
+   To enable emails (verification, welcome, booking confirmation, password reset, contact form), fill in the `SMTP_*` variables (for Gmail, use an App Password). Contact messages go to `CONTACT_TO` (defaults to `SMTP_FROM`). If SMTP is left empty, the app still runs: emails are skipped and new accounts are verified automatically so nobody is locked out.
 3. **Run the API:**
    ```
    npm install
    npm start
    ```
    The API runs on `http://localhost:3000`.
-4. **Open the frontend:** serve the project folder with a static server (for example the VS Code Live Server extension) and open `Home/home.html`. To use a different API address, edit `shared/config.js`.
+4. **Open the frontend:** serve the project folder with a static server on the exact address in `FRONTEND_URL` (for example `python -m http.server 5500 --bind 127.0.0.1`, then use `http://127.0.0.1:5500`, not `localhost`, or CORS will block requests) and open `Login/login.html`. To use a different API address, edit `shared/config.js`.
+5. **Create an admin:** sign up normally, verify the email, then promote the account:
+   ```sql
+   UPDATE User SET Role = 'Admin' WHERE Email = 'you@example.com';
+   ```
+
+> The payment step is a **demo**: card details are checked in the browser only and no payment processor is contacted.
 
 ## Project Report
 The full design and implementation report is in `Airline Reservation System Final.pdf`.
