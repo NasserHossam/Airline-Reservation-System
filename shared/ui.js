@@ -147,8 +147,11 @@
         var navbar = document.querySelector('.navbar');
 
         if (!navbar) {
-            // Login / reset pages have no navbar: float the toggle in the corner.
-            document.body.appendChild(themeToggleButton('floating'));
+            // No navbar: float the toggle in a corner. Pages with a card header
+            // (seat, passenger, payment, ticket) use the bottom corner so it never
+            // covers their back button.
+            var hasHeader = !!document.querySelector('.container > .header');
+            document.body.appendChild(themeToggleButton(hasHeader ? 'floating fab' : 'floating'));
             return;
         }
 
@@ -171,8 +174,57 @@
         }
     }
 
+    // ---------- Booking progress stepper ----------
+    // One stepper for the whole booking flow, injected under the navbar.
+    var BOOKING_STEPS = [
+        { label: 'Search', path: '/booking/booking.html' },
+        { label: 'Seat', path: '/my-booking/seat-selection.html' },
+        { label: 'Passenger', path: '/passenger/passenger.html' },
+        { label: 'Payment', path: '/payment/payment.html' },
+        { label: 'Ticket', path: '/ticket/ticket.html' }
+    ];
+
+    function addStepper() {
+        // Pages with a navbar get the stepper under it; the booking-flow pages
+        // (passenger, payment, ticket, seat) have a card header instead.
+        var navbar = document.querySelector('.navbar') || document.querySelector('.container > .header');
+        if (!navbar) return;
+
+        var here = window.location.pathname.toLowerCase();
+        var current = -1;
+        BOOKING_STEPS.forEach(function (step, i) {
+            if (here.slice(-step.path.length) === step.path) current = i;
+        });
+        if (current === -1) return;
+
+        var nav = document.createElement('nav');
+        nav.className = 'stepper';
+        nav.setAttribute('aria-label', 'Booking progress');
+
+        var list = document.createElement('ol');
+        BOOKING_STEPS.forEach(function (step, i) {
+            var li = document.createElement('li');
+            li.className = i < current ? 'done' : i === current ? 'current' : '';
+            if (i === current) li.setAttribute('aria-current', 'step');
+
+            var dot = document.createElement('span');
+            dot.className = 'step-dot';
+            dot.textContent = i < current ? '✓' : String(i + 1);
+            var label = document.createElement('span');
+            label.className = 'step-label';
+            label.textContent = step.label;
+
+            li.appendChild(dot);
+            li.appendChild(label);
+            list.appendChild(li);
+        });
+        nav.appendChild(list);
+        navbar.insertAdjacentElement('afterend', nav);
+    }
+
     function init() {
         enhanceNavbar();
+        addStepper();
         replayPendingToasts();
     }
 
