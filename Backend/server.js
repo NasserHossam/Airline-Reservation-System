@@ -29,7 +29,15 @@ const PORT = process.env.PORT || 3000;
 
 // Middleware
 app.use(helmet());
-app.use(cors({ origin: process.env.FRONTEND_URL }));
+// Allowed browser origins: FRONTEND_URL, the usual local addresses, and devices on the same
+// private Wi-Fi/LAN (so the site can be opened from a phone during development).
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+):5500$/;
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin || origin === process.env.FRONTEND_URL || LOCAL_ORIGIN.test(origin)) return callback(null, true);
+        callback(null, false);
+    }
+}));
 app.use(express.json());
 
 // Basic brute-force protection on auth endpoints

@@ -1,7 +1,7 @@
 // Tiny static file server for local development (no dependencies).
 // Same as `python -m http.server 5500`, but it tells the browser never to
 // cache, so edits show up on a normal refresh.
-//   node dev-server.js        -> http://127.0.0.1:5500
+//   node dev-server.js        -> http://127.0.0.1:5500 (and http://<your PC address>:5500 for a phone on the same Wi-Fi)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -39,4 +39,4 @@ http.createServer((req, res) => {
         res.writeHead(200, { ...headers, 'Content-Length': stat.size, 'Accept-Ranges': 'bytes' });
         fs.createReadStream(file).pipe(res);
     });
-}).listen(PORT, '127.0.0.1', () => console.log(`Frontend: http://127.0.0.1:${PORT}`));
+}).listen(PORT, '0.0.0.0', () => console.log(`Frontend: http://127.0.0.1:${PORT}`));

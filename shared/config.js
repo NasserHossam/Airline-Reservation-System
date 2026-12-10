@@ -8,7 +8,9 @@
 //
 // To point the frontend at a different backend (e.g. after deploying),
 // change ONLY the line below.
-const API_BASE_URL = 'http://localhost:3000/api';
+// The API is on the same machine as the page, so use whatever address the page was opened with:
+// 127.0.0.1 on the PC, the PC's Wi-Fi address on a phone.
+const API_BASE_URL = `http://${location.hostname || 'localhost'}:3000/api`;
 
 /**
  * Fetch wrapper that automatically attaches the JWT stored in localStorage
