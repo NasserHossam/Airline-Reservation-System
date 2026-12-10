@@ -1333,7 +1333,7 @@ function validateFlightBody(b) {
     if ([routeId, aircraftId, flightStatusId].some((n) => !Number.isInteger(Number(n)))) {
         return 'Route, aircraft and status must be valid IDs';
     }
-    if (!/^d{4}-d{2}-d{2}$/.test(String(flightDate)) || Number.isNaN(Date.parse(flightDate))) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(flightDate)) || Number.isNaN(Date.parse(flightDate))) {
         return 'Flight date must be in YYYY-MM-DD format';
     }
     const dep = new Date(departureTime);
@@ -1393,35 +1393,71 @@ app.post('/api/admin/flights', authenticateToken, requireAdmin, (req, res) => {
 });
 
 // ==================== ADMIN: UPDATE FLIGHT ====================
-app.put('/api/admin/flights/:flightId', authenticateToken, requireAdmin, (req, res) => {
-    const { flightId } = req.params;
+app.put('/api/admin/flights/:flightId', authenticateToken, requireAdmin, async (req, res) => {
+    const flightId = parseInt(req.params.flightId, 10);
     const {
         flightNumber, routeId, aircraftId, departureTime,
         arrivalTime, flightDate, flightStatusId, gateNumber
     } = req.body;
 
+    if (!Number.isInteger(flightId)) {
+        return res.status(400).json({ message: 'Invalid flight ID' });
+    }
     const validationError = validateFlightBody(req.body);
     if (validationError) {
         return res.status(400).json({ message: validationError });
     }
 
-    const updateQuery = `
-        UPDATE Flight SET
-            Flight_Number = ?, RouteID = ?, AircraftID = ?, Departure_Time = ?,
-            Arrival_Time = ?, Flight_Date = ?, FlightStatusID = ?, Gate_Number = ?
-        WHERE FlightID = ?
-    `;
+    let conn;
+    try {
+        conn = await pdb.getConnection();
+        await conn.beginTransaction();
 
-    db.query(updateQuery, [flightNumber, routeId, aircraftId, departureTime, arrivalTime, flightDate, flightStatusId, gateNumber || null, flightId], (err, result) => {
-        if (err) {
-            console.error('Admin update flight error:', err);
-            return res.status(500).json({ message: 'Error updating flight' });
+        const [current] = await conn.query('SELECT AircraftID FROM Flight WHERE FlightID = ? FOR UPDATE', [flightId]);
+        if (current.length === 0) throw new HttpError(404, 'Flight not found');
+
+        const aircraftChanged = current[0].AircraftID !== Number(aircraftId);
+        if (aircraftChanged) {
+            // Seats belong to an aircraft, so existing bookings would point at seats
+            // that no longer exist on the flight. Refuse instead of corrupting them.
+            const [bookings] = await conn.query('SELECT COUNT(*) AS count FROM Booking WHERE FlightID = ?', [flightId]);
+            if (bookings[0].count > 0) {
+                throw new HttpError(409, `Cannot change the aircraft: this flight has ${bookings[0].count} booking(s). Cancel or move them first.`);
+            }
         }
-        if (result.affectedRows === 0) {
-            return res.status(404).json({ message: 'Flight not found' });
+
+        await conn.query(
+            `UPDATE Flight SET
+                Flight_Number = ?, RouteID = ?, AircraftID = ?, Departure_Time = ?,
+                Arrival_Time = ?, Flight_Date = ?, FlightStatusID = ?, Gate_Number = ?
+             WHERE FlightID = ?`,
+            [flightNumber, routeId, aircraftId, departureTime, arrivalTime, flightDate, flightStatusId, gateNumber || null, flightId]
+        );
+
+        if (aircraftChanged) {
+            // Rebuild the seat map for the new aircraft (no bookings exist, so nothing is lost).
+            await conn.query('DELETE FROM Flight_Seat WHERE FlightID = ?', [flightId]);
+            await conn.query(
+                'INSERT INTO Flight_Seat (FlightID, SeatID, Is_Booked) SELECT ?, SeatID, 0 FROM Seat WHERE AircraftID = ?',
+                [flightId, aircraftId]
+            );
         }
+
+        await conn.commit();
         res.status(200).json({ message: 'Flight updated successfully' });
-    });
+    } catch (err) {
+        if (conn) await conn.rollback().catch(() => {});
+        if (err instanceof HttpError) {
+            return res.status(err.status).json({ message: err.message });
+        }
+        if (err.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({ message: 'A flight with this number already exists on this date' });
+        }
+        console.error('Admin update flight error:', err);
+        res.status(500).json({ message: 'Error updating flight' });
+    } finally {
+        if (conn) conn.release();
+    }
 });
 
 // ==================== ADMIN: DELETE FLIGHT ====================
