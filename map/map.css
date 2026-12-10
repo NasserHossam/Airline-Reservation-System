@@ -1,0 +1,28 @@
+.map-page { max-width: 1280px; margin: 0 auto; padding: 28px 24px 56px; }
+.map-head h1 { font-size: 30px; margin-bottom: 4px; }
+.map-head p { color: var(--muted); margin-bottom: 20px; }
+.map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.map-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px; }
+#worldMap { width: 100%; height: auto; display: block; border-radius: 10px; background: var(--bg-soft); }
+#worldMap .land { fill: var(--border); stroke: none; }
+.arc { fill: none; stroke: var(--brand); stroke-width: var(--sw, 6); stroke-linecap: round; opacity: .75; transition: opacity .15s; }
+.arc.hot { stroke-width: var(--sw-hot, 10); opacity: 1; }
+.arc.dim { opacity: .12; }
+.airport { cursor: pointer; outline: none; }
+.airport .dot { r: var(--dr, 20px); fill: var(--surface); stroke: var(--brand); stroke-width: var(--dsw, 8); transition: r .15s; }
+.airport:hover .dot, .airport:focus-visible .dot, .airport.sel .dot { fill: var(--brand); r: var(--dr-hot, 28px); }
+.airport .label { font-size: calc(var(--fs, 56) * 1px); font-weight: 800; fill: var(--text); paint-order: stroke; stroke: var(--bg-soft); stroke-width: calc(var(--fs, 56) * 0.25px); }
+.map-hint { text-align: center; color: var(--muted); font-size: 13px; margin: 8px 0 2px; }
+.map-side { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; max-height: 640px; overflow: auto; }
+.map-side h2 { font-size: 17px; margin-bottom: 12px; }
+.route-list { display: flex; flex-direction: column; gap: 10px; }
+.route-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-soft); color: var(--text); text-decoration: none; transition: border-color .15s, transform .15s; }
+.route-row:hover { border-color: var(--brand); transform: translateY(-2px); }
+.route-row strong { display: block; }
+.route-row span { color: var(--muted); font-size: 12.5px; }
+.route-row em { font-style: normal; font-weight: 700; color: var(--brand); font-size: 13px; }
+@media (max-width: 900px) {
+    .map-layout { grid-template-columns: 1fr; }
+    .map-side { max-height: none; }
+    .map-page { padding: 20px 14px 40px; }
+}

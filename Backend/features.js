@@ -186,6 +186,30 @@ function registerFeatureRoutes(app, deps) {
     }));
 
     // ---------------------------------------------------------------------------
+    // Route map: every airport with a position and every route that has upcoming flights
+    // ---------------------------------------------------------------------------
+    app.get('/api/routes/map', wrap(async (req, res) => {
+        const [routes] = await pdb.query(
+            `SELECT orig.IATA_Code AS OriginCode, orig.City AS OriginCity, orig.Latitude AS OriginLat, orig.Longitude AS OriginLon,
+                    dest.IATA_Code AS DestCode, dest.City AS DestCity, dest.Latitude AS DestLat, dest.Longitude AS DestLon,
+                    COUNT(DISTINCT f.FlightID) AS Flights, MIN(f.Departure_Time) AS NextDeparture,
+                    (SELECT MIN(Base_Fare) FROM Ticket_Type) AS FromFare
+             FROM Flight f
+             INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+             WHERE fs.Status_Name IN ('Scheduled', 'Boarding') AND f.Departure_Time > NOW()
+             GROUP BY orig.AirportID, dest.AirportID
+             ORDER BY Flights DESC`
+        );
+        const [airports] = await pdb.query(
+            'SELECT IATA_Code AS Code, City, Country, Airport_Name AS Name, Latitude AS Lat, Longitude AS Lon FROM Airport ORDER BY City'
+        );
+        res.json({ airports, routes });
+    }));
+
+    // ---------------------------------------------------------------------------
     // Flights: cancel everything on a flight, tell the passengers
     // ---------------------------------------------------------------------------
 

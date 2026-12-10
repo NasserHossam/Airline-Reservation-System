@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Route map - AeroBooker</title>
+    <link rel="stylesheet" href="../Home/home-style.css?v=20261210">
+    <link rel="stylesheet" href="map.css?v=20261210">
+    <link rel="stylesheet" href="../shared/theme.css?v=20261210">
+    <script src="../shared/ui.js?v=20261210"></script>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="logo"><span> ✈️ AeroBooker</span></div>
+            <ul class="nav-menu">
+                <li><a href="../Home/home.html">Home</a></li>
+                <li><a href="../booking/booking.html">Book Flight</a></li>
+                <li><a href="#" class="active">Route map</a></li>
+                <li><a href="../contact-us/contact.html">Contact Us</a></li>
+            </ul>
+            <div class="nav-right" id="navAuth"></div>
+        </div>
+    </nav>
+
+    <main class="map-page">
+        <header class="map-head">
+            <h1>Where we fly</h1>
+            <p id="mapSummary">Loading routes…</p>
+        </header>
+
+        <div class="map-layout">
+            <section class="map-card" aria-label="World map of routes">
+                <svg id="worldMap" viewBox="0 0 3600 1800" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Map with airports and flight routes">
+                    <use href="../img/world.svg#land" class="land"/>
+                    <g id="arcs"></g>
+                    <g id="dots"></g>
+                </svg>
+                <p class="map-hint">Pick an airport on the map or in the list.</p>
+            </section>
+
+            <aside class="map-side">
+                <h2 id="sideTitle">All routes</h2>
+                <div id="routeList" class="route-list"></div>
+            </aside>
+        </div>
+    </main>
+
+    <script src="../shared/config.js?v=20261210"></script>
+    <script>
+        const NS = 'http://www.w3.org/2000/svg';
+        const pt = (lat, lon) => ({ x: (lon + 180) * 10, y: (90 - lat) * 10 });
+        let data = { airports: [], routes: [] }, selected = null;
+
+        // Navbar: log in / log out depending on the session
+        (function auth() {
+            const box = document.getElementById('navAuth');
+            if (localStorage.getItem('token')) {
+                box.innerHTML = '<a href="../Profile/user.html" class="user-info"><span class="avatar">' + escapeHtml(((JSON.parse(localStorage.getItem('user') || '{}').name) || 'U')[0].toUpperCase()) + '</span></a><button class="logout-btn" type="button">Logout</button>';
+                box.querySelector('.logout-btn').addEventListener('click', async () => {
+                    if (await confirmDialog('Are you sure you want to log out?', { title: 'Log out?', confirmText: 'Log out' })) {
+                        localStorage.clear(); window.location.href = '../Login/login.html';
+                    }
+                });
+            } else {
+                box.innerHTML = '<a class="logout-btn" href="../Login/login.html" style="text-decoration:none">Log in</a>';
+            }
+        })();
+
+        const el = (name, attrs = {}) => { const e = document.createElementNS(NS, name); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+        const fmtDay = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+        // Frame the map around the airports in use, so a few routes are not lost in the whole world
+        let zoom = 1;
+        function fitView(used) {
+            const pts = data.airports.filter(a => a.Lat != null && used.has(a.Code)).map(a => pt(+a.Lat, +a.Lon));
+            const svg = document.getElementById('worldMap');
+            if (!pts.length) { svg.setAttribute('viewBox', '0 100 3600 1400'); zoom = 1; return; }
+            const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+            const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+            let w = Math.max((Math.max(...xs) - Math.min(...xs)) * 1.3, 1100);
+            let h = Math.max((Math.max(...ys) - Math.min(...ys)) * 1.5, w / 1.6);
+            w = Math.max(w, h * 1.6);
+            w = Math.min(w, 3600); h = Math.min(w / 1.6, 1800);
+            const x = Math.min(Math.max(cx - w / 2, 0), 3600 - w), y = Math.min(Math.max(cy - h / 2, 0), 1800 - h);
+            svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+            zoom = w / 1800;
+            svg.style.setProperty('--sw', 5 * zoom); svg.style.setProperty('--sw-hot', 9 * zoom);
+            svg.style.setProperty('--dr', 16 * zoom); svg.style.setProperty('--dr-hot', 22 * zoom);
+            svg.style.setProperty('--dsw', 7 * zoom); svg.style.setProperty('--fs', 44 * zoom);
+        }
+
+        function draw() {
+            const arcs = document.getElementById('arcs'), dots = document.getElementById('dots');
+            arcs.innerHTML = ''; dots.innerHTML = '';
+            const used = new Set();
+            data.routes.forEach((r, i) => {
+                if (r.OriginLat == null || r.DestLat == null) return;
+                used.add(r.OriginCode); used.add(r.DestCode);
+                const a = pt(+r.OriginLat, +r.OriginLon), b = pt(+r.DestLat, +r.DestLon);
+                const len = Math.hypot(b.x - a.x, b.y - a.y);
+                const path = el('path', { d: `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - len * 0.25} ${b.x} ${b.y}`, class: 'arc' });
+                path.dataset.from = r.OriginCode; path.dataset.to = r.DestCode;
+                if (selected && selected !== r.OriginCode && selected !== r.DestCode) path.classList.add('dim');
+                if (selected && (selected === r.OriginCode || selected === r.DestCode)) path.classList.add('hot');
+                arcs.appendChild(path);
+            });
+            fitView(used);
+            data.airports.forEach(ap => {
+                if (ap.Lat == null || !used.has(ap.Code)) return;
+                const p = pt(+ap.Lat, +ap.Lon);
+                const g = el('g', { class: 'airport' + (selected === ap.Code ? ' sel' : ''), tabindex: 0, role: 'button', 'aria-label': `${ap.City} (${ap.Code})` });
+                g.appendChild(el('circle', { cx: p.x, cy: p.y, r: 20, class: 'dot' }));
+                const t = el('text', { x: p.x + 26 * zoom, y: p.y + 10 * zoom, class: 'label' }); t.textContent = ap.Code;
+                g.appendChild(t);
+                const pick = () => { selected = selected === ap.Code ? null : ap.Code; draw(); renderList(); };
+                g.addEventListener('click', pick);
+                g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+                dots.appendChild(g);
+            });
+        }
+
+        function renderList() {
+            const list = document.getElementById('routeList');
+            const rows = data.routes.filter(r => !selected || r.OriginCode === selected || r.DestCode === selected);
+            const ap = data.airports.find(a => a.Code === selected);
+            document.getElementById('sideTitle').textContent = ap ? `Routes at ${ap.City} (${ap.Code})` : 'All routes';
+            list.innerHTML = '';
+            if (!rows.length) { list.textContent = 'No upcoming flights.'; return; }
+            rows.forEach(r => {
+                const a = document.createElement('a');
+                a.className = 'route-row';
+                a.href = `../booking/booking.html?origin=${encodeURIComponent(r.OriginCity)}&destination=${encodeURIComponent(r.DestCity)}`;
+                a.innerHTML = '<div><strong></strong><span></span></div><em>Search</em>';
+                a.querySelector('strong').textContent = `${r.OriginCity} → ${r.DestCity}`;
+                a.querySelector('span').textContent = `${r.OriginCode} → ${r.DestCode} · ${r.Flights} flight${r.Flights === 1 ? '' : 's'} · next ${fmtDay(r.NextDeparture)} · from $${Number(r.FromFare).toFixed(0)}`;
+                list.appendChild(a);
+            });
+        }
+
+        (async function init() {
+            try {
+                const res = await fetch(`${API_BASE_URL}/routes/map`);
+                if (!res.ok) throw new Error();
+                data = await res.json();
+                const cities = new Set();
+                data.routes.forEach(r => { cities.add(r.OriginCode); cities.add(r.DestCode); });
+                document.getElementById('mapSummary').textContent = data.routes.length
+                    ? `${data.routes.length} route${data.routes.length === 1 ? '' : 's'} between ${cities.size} airports with flights you can book.`
+                    : 'No upcoming flights right now.';
+                draw(); renderList();
+            } catch (e) {
+                document.getElementById('mapSummary').textContent = 'Could not load the routes. Make sure the server is running.';
+            }
+        })();
+    </script>
+</body>
+</html>
