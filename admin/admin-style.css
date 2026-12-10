@@ -435,3 +435,8 @@ tr:last-child td {
 .hb-fill { display: block; height: 100%; border-radius: 6px; background: var(--brand); }
 .hb-val { font-weight: 700; min-width: 36px; text-align: right; }
 @media (max-width: 760px) { .charts { grid-template-columns: 1fr; } }
+
+/* ---------- Passenger list modal ---------- */
+.modal.modal-wide { max-width: 860px; width: calc(100% - 32px); }
+.pax-table-wrap { max-height: 55vh; overflow: auto; margin: 4px 0 12px; }
+.pax-table-wrap table { min-width: 640px; }

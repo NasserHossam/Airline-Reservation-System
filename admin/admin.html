@@ -149,6 +149,26 @@
         </div>
     </main>
 
+    <!-- Passenger list of one flight -->
+    <div class="modal-overlay" id="paxModalOverlay">
+        <div class="modal modal-wide">
+            <div class="modal-header">
+                <h3 id="paxModalTitle">Passengers</h3>
+                <button class="modal-close" id="paxModalClose" aria-label="Close">&times;</button>
+            </div>
+            <div class="table-wrap pax-table-wrap">
+                <table>
+                    <thead><tr><th>Seat</th><th>Passenger</th><th>Class</th><th>Email</th><th>Extras</th><th>Check-in</th><th>Status</th></tr></thead>
+                    <tbody id="paxTableBody"></tbody>
+                </table>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" id="paxCsvBtn">Download CSV</button>
+                <button type="button" class="btn btn-primary" id="paxDoneBtn">Close</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Add / Edit Flight Modal -->
     <div class="modal-overlay" id="flightModalOverlay">
         <div class="modal">
@@ -386,6 +406,8 @@
                             <td>${f.Booked_Seats} / ${f.Total_Seats_Tracked}</td>
                             <td class="actions-cell">
                                 <button class="icon-btn" title="Edit" onclick="openEditFlight(${f.FlightID})">✏️</button>
+                                <button class="icon-btn" title="Passengers" onclick="openPassengers(${f.FlightID}, '${escapeHtml(f.Flight_Number)}')">👥</button>
+                                ${f.Flight_Status === 'Cancelled' ? '' : `<button class="icon-btn danger" title="Cancel flight" onclick="cancelFlight(${f.FlightID}, '${escapeHtml(f.Flight_Number)}')">⛔</button>`}
                                 <button class="icon-btn danger" title="Delete" onclick="deleteFlight(${f.FlightID})">🗑️</button>
                             </td>
                         </tr>
@@ -503,6 +525,60 @@
                 submitBtn.textContent = originalText;
             }
         });
+
+        // ==================== PASSENGERS & CANCEL FLIGHT ====================
+        let paxFlight = null;
+        function closePax() { document.getElementById('paxModalOverlay').classList.remove('open'); }
+        document.getElementById('paxModalClose').addEventListener('click', closePax);
+        document.getElementById('paxDoneBtn').addEventListener('click', closePax);
+
+        async function openPassengers(flightId, number) {
+            paxFlight = { flightId, number };
+            document.getElementById('paxModalTitle').textContent = `Passengers on ${number}`;
+            const body = document.getElementById('paxTableBody');
+            body.innerHTML = '<tr><td colspan="7" class="empty-row">Loading…</td></tr>';
+            document.getElementById('paxModalOverlay').classList.add('open');
+            try {
+                const res = await fetch(`${API_BASE_URL}/admin/flights/${flightId}/passengers`, { headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message);
+                body.innerHTML = data.passengers.length ? data.passengers.map(p => `
+                    <tr>
+                        <td><strong>${escapeHtml(p.Seat_Number || '-')}</strong></td>
+                        <td>${escapeHtml(p.Fname)} ${escapeHtml(p.Lname)}</td>
+                        <td>${escapeHtml(p.Type_Name)}</td>
+                        <td>${escapeHtml(p.Email)}</td>
+                        <td>${p.Baggage_Kg ? '+' + p.Baggage_Kg + ' kg · ' : ''}${escapeHtml(p.Meal)}</td>
+                        <td>${p.Checked_In ? '✓' : '-'}</td>
+                        <td><span class="status-pill status-${escapeHtml(p.Booking_Status.toLowerCase())}">${escapeHtml(p.Booking_Status)}</span></td>
+                    </tr>`).join('') : '<tr><td colspan="7" class="empty-row">No bookings on this flight yet.</td></tr>';
+            } catch (err) {
+                body.innerHTML = '<tr><td colspan="7" class="empty-row">Could not load passengers.</td></tr>';
+            }
+        }
+
+        document.getElementById('paxCsvBtn').addEventListener('click', async () => {
+            if (!paxFlight) return;
+            try {
+                const res = await fetch(`${API_BASE_URL}/admin/flights/${paxFlight.flightId}/passengers?format=csv`, { headers: authHeaders() });
+                if (!res.ok) throw new Error('Download failed');
+                const url = URL.createObjectURL(await res.blob());
+                const a = Object.assign(document.createElement('a'), { href: url, download: `passengers-${paxFlight.number}.csv` });
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+            } catch (err) { toast(err.message, 'error'); }
+        });
+
+        async function cancelFlight(flightId, number) {
+            if (!await confirmDialog(`Flight ${number} will be cancelled. Every booking on it is cancelled and refunded, and the passengers get an email. This cannot be undone.`, { title: 'Cancel whole flight?', confirmText: 'Cancel flight', danger: true })) return;
+            try {
+                const res = await fetch(`${API_BASE_URL}/admin/flights/${flightId}/cancel`, { method: 'POST', headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message);
+                toast(data.message, 'success');
+                loadFlights(); loadStats(); loadCharts();
+            } catch (err) { toast(err.message || 'Could not cancel the flight', 'error'); }
+        }
 
         async function deleteFlight(flightId) {
             if (!await confirmDialog('This flight and its seat map will be removed. This cannot be undone.', { title: 'Delete flight?', confirmText: 'Delete', danger: true })) return;
