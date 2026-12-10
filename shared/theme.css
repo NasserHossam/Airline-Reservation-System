@@ -115,6 +115,8 @@ button:disabled { cursor: not-allowed; opacity: 0.65; }
     .navbar .nav-container { padding: 0 18px; }
     .navbar .nav-menu { gap: 6px; }
     .navbar .nav-menu a { padding: 8px 12px; }
+    /* keep the avatar but drop the name so the longest menu (admin) still fits */
+    .navbar .user-info span { display: none; }
 }
 
 .theme-toggle {

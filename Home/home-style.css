@@ -177,8 +177,9 @@ body {
 .stat-change {
     font-size: 14px;
     font-weight: 500;
-    color: #48bb78;
+    color: #15803d;
 }
+[data-theme='dark'] .stat-change { color: #4ade80; }
 
 /* Flights Section */
 .flights-section {

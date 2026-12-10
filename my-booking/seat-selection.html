@@ -93,7 +93,7 @@
                 toastAndLeave('Please choose a flight first.');
                 return;
             }
-            if (!Array.isArray(trip.seats)) trip.seats = trip.legs.map(() => []);
+            trip.seats = trip.legs.map((_, i) => (Array.isArray(trip.seats) && Array.isArray(trip.seats[i])) ? trip.seats[i] : []);
             renderTabs();
             openLeg(0);
         });

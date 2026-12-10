@@ -265,3 +265,10 @@ a.route-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); 
 .route-map .plane { fill: #fff; stroke: #0c2e57; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .nav-login { color: inherit; font-weight: 600; font-size: 14px; margin-right: 14px; text-decoration: none; opacity: 0.85; }
 .nav-login:hover { opacity: 1; text-decoration: underline; }
+
+.nav-menu .menu-logout { display: none; }
+@media (max-width: 600px) {
+    .nav-login { display: none; }
+    .nav-menu .menu-logout { display: list-item; }
+    .nav-cta { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+}

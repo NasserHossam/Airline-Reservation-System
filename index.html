@@ -144,11 +144,18 @@
             const navAuth = document.getElementById('navAuth');
             navAuth.innerHTML = '<a class="nav-login" href="#" id="navLogout">Log out</a><a class="nav-cta" href="Home/home.html"></a>';
             navAuth.querySelector('.nav-cta').textContent = who ? 'Continue as ' + who.split(' ')[0] : 'Go to dashboard';
-            document.getElementById('navLogout').addEventListener('click', (e) => {
+            const doLogout = (e) => {
                 e.preventDefault();
                 localStorage.clear();
                 location.reload();
-            });
+            };
+            document.getElementById('navLogout').addEventListener('click', doLogout);
+            // On phones the "Log out" link is hidden from the bar and lives in the menu instead
+            const menuItem = document.createElement('li');
+            menuItem.className = 'menu-logout';
+            menuItem.innerHTML = '<a href="#">Log out</a>';
+            menuItem.firstChild.addEventListener('click', doLogout);
+            document.querySelector('.nav-menu').appendChild(menuItem);
             const cta = document.getElementById('ctaBtn');
             cta.textContent = 'Search flights';
             cta.href = 'booking/booking.html';
