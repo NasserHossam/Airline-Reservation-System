@@ -4,6 +4,11 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 
 ## Features
 
+**Interface**
+- Public landing page (`index.html`) with a flight search box and routes built from real upcoming flights
+- One shared design system (`shared/theme.css`): light and dark mode (saved per browser), toast notifications instead of pop-ups, loading skeletons, a booking progress stepper, and a layout that works on phones
+- Optional destination photos: add `img/<airport code>.jpg` (for example `img/dxb.jpg`) and the route cards show it
+
 **Passengers**
 - Sign up with **email verification**: a one-time link is emailed and the sign-up page waits, then logs you in automatically once you click it (the domain is checked for mail servers first, so typos like `gmial.com` are rejected)
 - Log in and reset a forgotten password by email
@@ -98,7 +103,7 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
    npm start
    ```
    The API runs on `http://localhost:3000`.
-4. **Open the frontend:** serve the project folder with a static server on the exact address in `FRONTEND_URL` (for example `python -m http.server 5500 --bind 127.0.0.1`, then use `http://127.0.0.1:5500`, not `localhost`, or CORS will block requests) and open `Login/login.html`. To use a different API address, edit `shared/config.js`.
+4. **Open the frontend:** serve the project folder with a static server on the exact address in `FRONTEND_URL` (for example `python -m http.server 5500 --bind 127.0.0.1`, then use `http://127.0.0.1:5500`, not `localhost`, or CORS will block requests) and open `index.html` (the landing page). To use a different API address, edit `shared/config.js`.
 5. **Create an admin:** sign up normally, verify the email, then promote the account:
    ```sql
    UPDATE User SET Role = 'Admin' WHERE Email = 'you@example.com';
