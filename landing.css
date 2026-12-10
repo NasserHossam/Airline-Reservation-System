@@ -256,11 +256,12 @@ a.route-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); 
     .cta-btn { width: 100%; text-align: center; }
 }
 
-/* Route card picture: origin on the left, destination on the right, a flight path between */
-.route-photo { display: flex; }
-.route-photo .half { flex: 1; background-size: cover; background-position: center; }
-.route-photo .half.to { border-left: 2px solid rgb(255 255 255 / 0.85); }
-.route-photo .route-arc { position: absolute; inset: 14px 0 40px; width: 100%; height: calc(100% - 54px); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5)); }
-.route-photo .route-plane { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.6)); display: flex; }
+/* Route card picture: a piece of the real world map with the flight path */
+.route-photo { background: linear-gradient(180deg, #0c2e57, #123f73); }
+.route-photo .route-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.route-map use { fill: #2f5f94; stroke: #4a7db4; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.route-map .arc { fill: none; stroke: #ffb25b; stroke-width: 2.2; stroke-dasharray: 6 5; }
+.route-map .dot { fill: #fff; stroke: #ff8a1f; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.route-map .plane { fill: #fff; stroke: #0c2e57; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .nav-login { color: inherit; font-weight: 600; font-size: 14px; margin-right: 14px; text-decoration: none; opacity: 0.85; }
 .nav-login:hover { opacity: 1; text-decoration: underline; }

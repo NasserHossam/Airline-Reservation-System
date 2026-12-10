@@ -243,19 +243,48 @@
         // ----- Routes with upcoming flights -----
         // Each card shows img/<iata>.svg (made by tools/make-city-art.js). To use a
         // real photo, save it as img/<iata>.jpg and change .svg to .jpg below.
+        // Airport positions [latitude, longitude] for the map on each route card
+        const AIRPORTS = {
+            CAI: [30.12, 31.41], HBE: [30.92, 29.70], DXB: [25.25, 55.36], JED: [21.68, 39.16],
+            LHR: [51.47, -0.45], JFK: [40.64, -73.78], CDG: [49.01, 2.55]
+        };
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+
+        // A piece of the real world map, centred on the two airports, with the flight path drawn between them.
+        function routeMap(from, to) {
+            const p = (c) => ({ x: (c[1] + 180) * 10, y: (90 - c[0]) * 10 });
+            const A = AIRPORTS[from], B = AIRPORTS[to];
+            const svg = document.createElementNS(SVG_NS, 'svg');
+            svg.setAttribute('class', 'route-map');
+            svg.setAttribute('aria-hidden', 'true');
+            svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+            const ratio = 2.25; // card picture is about 360 x 160
+            if (!A || !B) { svg.setAttribute('viewBox', '0 100 3600 1400'); svg.innerHTML = '<use href="img/world.svg#land"/>'; return svg; }
+            const a = p(A), b = p(B);
+            const w = Math.max(Math.abs(b.x - a.x) * 1.7, Math.abs(b.y - a.y) * ratio * 1.7, 420);
+            const h = w / ratio;
+            const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2 + h * 0.08;
+            svg.setAttribute('viewBox', `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
+            // the control point lifts the path into an arc
+            const len = Math.hypot(b.x - a.x, b.y - a.y);
+            const qx = (a.x + b.x) / 2, qy = (a.y + b.y) / 2 - len * 0.3;
+            const mx = 0.25 * a.x + 0.5 * qx + 0.25 * b.x, my = 0.25 * a.y + 0.5 * qy + 0.25 * b.y;
+            const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+            const s = w * 0.0042;
+            svg.innerHTML =
+                '<use href="img/world.svg#land"/>' +
+                `<path class="arc" d="M${a.x} ${a.y} Q${qx} ${qy} ${b.x} ${b.y}" vector-effect="non-scaling-stroke"/>` +
+                `<circle class="dot" cx="${a.x}" cy="${a.y}" r="${w * 0.012}"/><circle class="dot" cx="${b.x}" cy="${b.y}" r="${w * 0.012}"/>` +
+                `<g transform="translate(${mx} ${my}) rotate(${angle}) scale(${s})"><path class="plane" d="M12 -2 L3 -2 L3 -9 L0 -9 L-2 -2 L-10 -2 L-12 0 L-10 2 L-2 2 L0 9 L3 9 L3 2 L12 2 Z"/></g>`;
+            return svg;
+        }
+
         function routeCard(route) {
-            const code = route.destCode.toLowerCase();
             const a = document.createElement('a');
             a.className = 'route-card';
             a.href = '#';
             a.innerHTML = `
                 <div class="route-photo">
-                    <div class="half from" style="background-image: url('img/${route.originCode.toLowerCase()}.svg')"></div>
-                    <div class="half to" style="background-image: url('img/${code}.svg')"></div>
-                    <svg class="route-arc" viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true">
-                        <path d="M14 78 Q100 -22 186 78" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>
-                    </svg>
-                    <span class="route-plane" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="#fff"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" transform="rotate(90 12 12)"/></svg></span>
                     <span class="route-codes"></span>
                 </div>
                 <div class="route-body">
@@ -263,6 +292,7 @@
                     <p class="route-meta"></p>
                     <p class="route-price"></p>
                 </div>`;
+            a.querySelector('.route-photo').prepend(routeMap(route.originCode, route.destCode));
             a.querySelector('.route-codes').textContent = `${route.originCode} → ${route.destCode}`;
             a.querySelector('h3').textContent = `${route.originCity} to ${route.destCity}`;
             a.querySelector('.route-meta').textContent =
