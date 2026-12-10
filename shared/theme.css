@@ -186,6 +186,16 @@ button:disabled { cursor: not-allowed; opacity: 0.65; }
     .navbar .nav-menu a { display: block; padding: 12px 14px; }
 }
 
+@media (max-width: 480px) {
+    .navbar .nav-container { padding: 0 12px; gap: 8px; }
+    .navbar .logo { font-size: 18px; gap: 8px; }
+    .navbar .nav-right { gap: 8px; }
+    .navbar .avatar { width: 34px; height: 34px; font-size: 13px; }
+    .navbar .theme-toggle, .navbar .nav-toggle { width: 36px; height: 36px; }
+    .navbar .logout-btn { padding: 7px 11px; font-size: 13px; }
+    .navbar .admin-tag { display: none; }
+}
+
 /* ---------- Toasts (replace alert()) ---------- */
 #toast-root {
     position: fixed;

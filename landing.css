@@ -236,6 +236,13 @@ a.route-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); 
     .navbar .nav-container { padding: 0 16px; }
     .nav-link { display: none; }
 }
+@media (max-width: 480px) {
+    .navbar .nav-container { padding: 0 12px; gap: 8px; }
+    .logo { font-size: 18px; gap: 8px; }
+    .logo svg { width: 22px; height: 22px; }
+    .nav-right { gap: 8px; }
+    .nav-cta { padding: 8px 12px; font-size: 14px; }
+}
 @media (max-width: 600px) {
     .hero { min-height: 400px; }
     .hero-inner { padding: 48px 20px 104px; }
