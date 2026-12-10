@@ -65,71 +65,65 @@ function formatTime(dateValue) {
 }
 
 /**
- * Sends a booking confirmation email. Never throws — logs and resolves on
- * any failure so a booking is never rolled back or blocked because of email.
+ * Sends the booking confirmation email for one order (one or more tickets),
+ * with each boarding pass attached as a PDF. Never throws: it logs and
+ * resolves on any failure so a booking is never blocked because of email.
  *
- * @param {object} booking - a row shaped like the result of the booking
- *   confirmation query in POST /api/bookings/create (Fname, Lname, Email,
- *   Flight_Number, Origin, Destination, Flight_Date, Departure_Time,
- *   Seat_Number, Type_Name, Total_Amount, BookingID, TransactionID).
+ * @param {object[]} tickets - rows from loadTickets() in server.js
+ * @param {string} toAddress - the account e-mail
+ * @param {{filename: string, content: Buffer}[]} pdfs - boarding passes
  */
-async function sendBookingConfirmationEmail(booking) {
+async function sendBookingConfirmationEmail(tickets, toAddress, pdfs = []) {
+    const list = Array.isArray(tickets) ? tickets : [tickets];
+    if (list.length === 0) return;
+    const ids = list.map((t) => `#${t.BookingID}`).join(', ');
+
     if (!isConfigured) {
-        console.log(`ℹ️  Skipping confirmation email for booking #${booking.BookingID} (email not configured).`);
+        console.log(`ℹ️  Skipping confirmation email for booking ${ids} (email not configured).`);
         return;
     }
-
-    if (!booking.Email) {
-        console.warn(`⚠️  Booking #${booking.BookingID} has no passenger email on file — skipping confirmation email.`);
+    const to = toAddress || list[0].Email;
+    if (!to) {
+        console.warn(`⚠️  Booking ${ids} has no email on file — skipping confirmation email.`);
         return;
     }
 
     const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
+    const total = list.reduce((sum, t) => sum + Number(t.Total_Amount), 0);
+    const row = (label, value) => `
+        <tr>
+            <td style="padding: 5px 0; color: #64748b;">${label}</td>
+            <td style="padding: 5px 0; text-align: right; font-weight: 600;">${value}</td>
+        </tr>`;
+
+    const blocks = list.map((t) => `
+        <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 18px; margin: 14px 0;">
+            <div style="font-size: 20px; font-weight: 800; color: #1e3a8a;">${esc(t.Origin)} &rarr; ${esc(t.Destination)}</div>
+            <div style="color: #64748b; font-size: 13px; margin-bottom: 8px;">${esc(t.OriginCity || '')} to ${esc(t.DestCity || '')}</div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+                ${row('Passenger', `${esc(t.Fname)} ${esc(t.Lname)}`)}
+                ${row('Flight', esc(t.Flight_Number))}
+                ${row('Date', formatDate(t.Flight_Date))}
+                ${row('Departure', formatTime(t.Departure_Time))}
+                ${row('Seat', `${esc(t.Seat_Number || 'N/A')} (${esc(t.Type_Name)})`)}
+                ${row('Booking number', `#${esc(t.BookingID)}`)}
+            </table>
+        </div>`).join('');
 
     const html = `
-        <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #2d3748;">
-            <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 28px 32px; border-radius: 12px 12px 0 0;">
-                <h1 style="color: white; margin: 0; font-size: 22px;">✈️ Booking Confirmed</h1>
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 580px; margin: 0 auto; color: #0f172a;">
+            <div style="background: linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%); padding: 26px 30px; border-radius: 12px 12px 0 0;">
+                <h1 style="color: white; margin: 0; font-size: 22px;">Booking confirmed</h1>
             </div>
-            <div style="border: 1px solid #e2e8f0; border-top: none; padding: 28px 32px; border-radius: 0 0 12px 12px;">
-                <p>Hi ${esc(booking.Fname)},</p>
-                <p>Your booking is confirmed. Here are the details:</p>
-
-                <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
-                    <tr>
-                        <td style="padding: 8px 0; color: #718096;">Booking Reference</td>
-                        <td style="padding: 8px 0; text-align: right; font-weight: 600;">#${esc(booking.BookingID)}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; color: #718096;">Flight</td>
-                        <td style="padding: 8px 0; text-align: right; font-weight: 600;">${esc(booking.Flight_Number)}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; color: #718096;">Route</td>
-                        <td style="padding: 8px 0; text-align: right; font-weight: 600;">${esc(booking.Origin)} → ${esc(booking.Destination)}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; color: #718096;">Date</td>
-                        <td style="padding: 8px 0; text-align: right; font-weight: 600;">${formatDate(booking.Flight_Date)}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; color: #718096;">Departure</td>
-                        <td style="padding: 8px 0; text-align: right; font-weight: 600;">${formatTime(booking.Departure_Time)}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; color: #718096;">Seat</td>
-                        <td style="padding: 8px 0; text-align: right; font-weight: 600;">${esc(booking.Seat_Number || 'N/A')} (${esc(booking.Type_Name)})</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 12px 0 0 0; color: #718096; border-top: 1px solid #e2e8f0;">Total Paid</td>
-                        <td style="padding: 12px 0 0 0; text-align: right; font-weight: 700; font-size: 18px; color: #667eea; border-top: 1px solid #e2e8f0;">
-                            $${Number(booking.Total_Amount).toFixed(2)}
-                        </td>
-                    </tr>
-                </table>
-
-                <p style="color: #718096; font-size: 13px;">
-                    This is a demo confirmation from the AeroBooker project — no real payment was processed.
+            <div style="border: 1px solid #e2e8f0; border-top: none; padding: 24px 30px; border-radius: 0 0 12px 12px;">
+                <p>Hi ${esc(list[0].Fname)},</p>
+                <p>Your booking is confirmed${list.length > 1 ? ` (${list.length} tickets)` : ''}. ${pdfs.length ? 'Your boarding pass is attached as a PDF.' : ''}</p>
+                ${blocks}
+                <p style="text-align: right; font-size: 16px; margin: 6px 0 18px;">
+                    Total paid: <strong style="color: #2563eb; font-size: 20px;">$${total.toFixed(2)}</strong>
+                </p>
+                <p style="color: #64748b; font-size: 13px;">
+                    This is a demo confirmation from the AeroBooker project. No real payment was processed.
                 </p>
                 <p>Thanks for booking with AeroBooker!</p>
             </div>
@@ -139,14 +133,15 @@ async function sendBookingConfirmationEmail(booking) {
     try {
         await transporter.sendMail({
             from: `"AeroBooker" <${fromAddress}>`,
-            to: booking.Email,
-            subject: `Booking Confirmed — Flight ${booking.Flight_Number} (#${booking.BookingID})`,
-            html
+            to,
+            subject: `Booking confirmed: ${list.map((t) => `${t.Origin}-${t.Destination}`).join(', ')} (${ids})`,
+            html,
+            attachments: pdfs.map((p) => ({ filename: p.filename, content: p.content, contentType: 'application/pdf' }))
         });
-        console.log(`✅ Confirmation email sent to ${booking.Email} for booking #${booking.BookingID}`);
+        console.log(`✅ Confirmation email sent to ${to} for booking ${ids}`);
     } catch (error) {
         // Deliberately swallowed: a failed email should never fail the booking.
-        console.error(`⚠️  Failed to send confirmation email for booking #${booking.BookingID}:`, error.message);
+        console.error(`⚠️  Failed to send confirmation email for booking ${ids}:`, error.message);
     }
 }
 

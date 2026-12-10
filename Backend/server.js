@@ -11,6 +11,7 @@ const rateLimit = require('express-rate-limit');
 const { body, validationResult } = require('express-validator');
 const crypto = require('crypto');
 const dns = require('dns').promises;
+const { buildBoardingPassPdf } = require('./boardingPass');
 const { sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured } = require('./mailer');
 
 // Fail fast with a clear message if required env vars are missing,
@@ -957,143 +958,245 @@ app.get('/api/passengers/by-email/:email', authenticateToken, async (req, res) =
     }
 });
 
-// ==================== CREATE BOOKING ENDPOINT ====================
-// Runs in a single transaction on a dedicated pooled connection. The
-// Flight_Seat row is locked with SELECT ... FOR UPDATE so two people can
-// never book the same seat. The price is always taken from the database.
+// ==================== CREATE BOOKINGS ====================
+// One order can hold several tickets: several passengers and/or an outbound
+// plus a return flight. Every ticket is its own Booking row (one passenger,
+// one flight, one seat) and they are all created in ONE transaction, so an
+// order is either booked completely or not at all. Each seat's Flight_Seat
+// row is locked with SELECT ... FOR UPDATE, so two people can never book the
+// same seat. Prices always come from the database, never from the client.
 const BOOKING_TAX = 25.00;
 const BOOKABLE_STATUSES = ['Scheduled', 'Boarding'];
+const MAX_TICKETS_PER_ORDER = 12;
 
-app.post('/api/bookings/create', authenticateToken, async (req, res) => {
-    const passengerId = parseInt(req.body.passengerId, 10);
-    const flightId = parseInt(req.body.flightId, 10);
-    const seatId = parseInt(req.body.seatId, 10);
-    const ticketTypeId = parseInt(req.body.ticketTypeId, 10);
-    const paymentMethodId = parseInt(req.body.paymentMethodId, 10);
+// Everything the ticket page, the e-mail and the boarding-pass PDF need.
+async function loadTickets(db, bookingIds) {
+    if (bookingIds.length === 0) return [];
+    const [rows] = await db.query(
+        `SELECT
+            b.BookingID, b.Booking_Date, b.Booking_Status, b.Total_Amount,
+            p.PassengerID, p.Fname, p.Lname, p.Email,
+            f.FlightID, f.Flight_Number, f.Flight_Date, f.Departure_Time, f.Arrival_Time,
+            orig.IATA_Code AS Origin, orig.City AS OriginCity,
+            dest.IATA_Code AS Destination, dest.City AS DestCity,
+            s.Seat_Number, tt.Type_Name, pay.TransactionID
+         FROM Booking b
+         INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
+         INNER JOIN Flight f ON b.FlightID = f.FlightID
+         INNER JOIN Route r ON f.RouteID = r.RouteID
+         INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+         INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+         LEFT JOIN Booking_Seat bs ON b.BookingID = bs.BookingID
+         LEFT JOIN Seat s ON bs.SeatID = s.SeatID
+         INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
+         LEFT JOIN Payment pay ON b.BookingID = pay.BookingID
+         WHERE b.BookingID IN (?)
+         ORDER BY f.Departure_Time, b.BookingID`,
+        [bookingIds]
+    );
+    return rows;
+}
 
-    if ([passengerId, flightId, seatId, ticketTypeId, paymentMethodId].some((n) => !Number.isInteger(n))) {
-        return res.status(400).json({ message: 'All fields are required' });
+// Validates and books one ticket inside the caller's transaction.
+async function bookOneTicket(conn, user, item, paymentMethodId, orderRef, index) {
+    const { passengerId, flightId, seatId, ticketTypeId } = item;
+
+    // The passenger must belong to the logged-in user (or the caller is an admin).
+    const [passengerRows] = await conn.query('SELECT Email FROM Passenger WHERE PassengerID = ?', [passengerId]);
+    if (passengerRows.length === 0 ||
+        (!isAdmin(user) && !sameEmail(passengerRows[0].Email, user.email))) {
+        throw new HttpError(403, 'You can only book for passengers you created');
     }
 
+    // The flight must exist and still be open for booking.
+    const [flightRows] = await conn.query(
+        `SELECT f.AircraftID, f.Departure_Time, fs.Status_Name
+         FROM Flight f
+         INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+         WHERE f.FlightID = ?`,
+        [flightId]
+    );
+    if (flightRows.length === 0) throw new HttpError(404, 'Flight not found');
+    if (!BOOKABLE_STATUSES.includes(flightRows[0].Status_Name)) {
+        throw new HttpError(400, `This flight is not open for booking (${flightRows[0].Status_Name})`);
+    }
+    if (new Date(flightRows[0].Departure_Time) <= new Date()) {
+        throw new HttpError(400, 'This flight has already departed');
+    }
+
+    // The seat must be on this flight's aircraft.
+    const [seatRows] = await conn.query(
+        'SELECT Seat_Class, Seat_Number FROM Seat WHERE SeatID = ? AND AircraftID = ?',
+        [seatId, flightRows[0].AircraftID]
+    );
+    if (seatRows.length === 0) throw new HttpError(400, 'Seat not found for this flight');
+
+    const [ticketRows] = await conn.query('SELECT Type_Name, Base_Fare FROM Ticket_Type WHERE TicketTypeID = ?', [ticketTypeId]);
+    if (ticketRows.length === 0) throw new HttpError(400, 'Invalid ticket type');
+    if (ticketRows[0].Type_Name !== seatRows[0].Seat_Class) {
+        throw new HttpError(400, `Seat ${seatRows[0].Seat_Number} is in ${seatRows[0].Seat_Class} class but a ${ticketRows[0].Type_Name} ticket was selected`);
+    }
+
+    // Make sure the Flight_Seat row exists, then lock it. Any concurrent
+    // booking for the same seat waits here until we commit or roll back.
+    await conn.query('INSERT IGNORE INTO Flight_Seat (FlightID, SeatID, Is_Booked) VALUES (?, ?, 0)', [flightId, seatId]);
+    const [lockRows] = await conn.query(
+        'SELECT Is_Booked FROM Flight_Seat WHERE FlightID = ? AND SeatID = ? FOR UPDATE',
+        [flightId, seatId]
+    );
+    if (lockRows[0].Is_Booked) throw new HttpError(409, `Seat ${seatRows[0].Seat_Number} was just taken by someone else. Please pick another seat.`);
+
+    const totalAmount = Math.round((Number(ticketRows[0].Base_Fare) + BOOKING_TAX) * 100) / 100;
+
+    const [bookingResult] = await conn.query(
+        `INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID)
+         VALUES (?, ?, 'Confirmed', ?, ?)`,
+        [passengerId, flightId, totalAmount, ticketTypeId]
+    );
+    const bookingId = bookingResult.insertId;
+
+    await conn.query('INSERT INTO Booking_Seat (BookingID, SeatID) VALUES (?, ?)', [bookingId, seatId]);
+    await conn.query('UPDATE Flight_Seat SET Is_Booked = 1 WHERE FlightID = ? AND SeatID = ?', [flightId, seatId]);
+
+    // NOTE: demo payment. No payment processor is contacted.
+    await conn.query(
+        `INSERT INTO Payment (BookingID, Amount, PaymentMethodID, TransactionID, Payment_Status)
+         VALUES (?, ?, ?, ?, 'Completed')`,
+        [bookingId, totalAmount, paymentMethodId, `${orderRef}-${index + 1}`]
+    );
+    return bookingId;
+}
+
+async function createOrder(req, rawItems, rawPaymentMethodId) {
+    const paymentMethodId = parseInt(rawPaymentMethodId, 10);
+    if (!Array.isArray(rawItems) || rawItems.length === 0 || !Number.isInteger(paymentMethodId)) {
+        throw new HttpError(400, 'All fields are required');
+    }
+    if (rawItems.length > MAX_TICKETS_PER_ORDER) {
+        throw new HttpError(400, `You can book at most ${MAX_TICKETS_PER_ORDER} tickets at once`);
+    }
+
+    const items = rawItems.map((it) => ({
+        passengerId: parseInt(it && it.passengerId, 10),
+        flightId: parseInt(it && it.flightId, 10),
+        seatId: parseInt(it && it.seatId, 10),
+        ticketTypeId: parseInt(it && it.ticketTypeId, 10)
+    }));
+    if (items.some((it) => Object.values(it).some((n) => !Number.isInteger(n)))) {
+        throw new HttpError(400, 'All fields are required');
+    }
+    // Same seat twice, or the same traveller twice on one flight: reject up front.
+    const seatKeys = new Set(items.map((it) => `${it.flightId}:${it.seatId}`));
+    const paxKeys = new Set(items.map((it) => `${it.flightId}:${it.passengerId}`));
+    if (seatKeys.size !== items.length) throw new HttpError(400, 'The same seat was chosen twice');
+    if (paxKeys.size !== items.length) throw new HttpError(400, 'A passenger cannot have two tickets on the same flight');
+
+    // Lock seats in a fixed order so two orders can never deadlock each other.
+    const ordered = [...items].sort((a, b) => a.flightId - b.flightId || a.seatId - b.seatId);
+
+    const [methodRows] = await pdb.query('SELECT 1 FROM Payment_Method WHERE PaymentMethodID = ?', [paymentMethodId]);
+    if (methodRows.length === 0) throw new HttpError(400, 'Invalid payment method');
+
+    const orderRef = `TXN-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const bookingIds = [];
     let conn;
     try {
         conn = await pdb.getConnection();
         await conn.beginTransaction();
-
-        // The passenger must belong to the logged-in user (or the caller is an admin).
-        const [passengerRows] = await conn.query('SELECT Email FROM Passenger WHERE PassengerID = ?', [passengerId]);
-        if (passengerRows.length === 0 ||
-            (!isAdmin(req.user) && !sameEmail(passengerRows[0].Email, req.user.email))) {
-            throw new HttpError(403, 'You can only book for your own passenger profile');
+        for (let i = 0; i < ordered.length; i++) {
+            bookingIds.push(await bookOneTicket(conn, req.user, ordered[i], paymentMethodId, orderRef, i));
         }
-
-        // The flight must exist and still be open for booking.
-        const [flightRows] = await conn.query(
-            `SELECT f.AircraftID, f.Departure_Time, fs.Status_Name
-             FROM Flight f
-             INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
-             WHERE f.FlightID = ?`,
-            [flightId]
-        );
-        if (flightRows.length === 0) throw new HttpError(404, 'Flight not found');
-        if (!BOOKABLE_STATUSES.includes(flightRows[0].Status_Name)) {
-            throw new HttpError(400, `This flight is not open for booking (${flightRows[0].Status_Name})`);
-        }
-
-        if (new Date(flightRows[0].Departure_Time) <= new Date()) {
-            throw new HttpError(400, 'This flight has already departed');
-        }
-
-        // The seat must be on this flight's aircraft.
-        const [seatRows] = await conn.query(
-            'SELECT Seat_Class FROM Seat WHERE SeatID = ? AND AircraftID = ?',
-            [seatId, flightRows[0].AircraftID]
-        );
-        if (seatRows.length === 0) throw new HttpError(400, 'Seat not found for this flight');
-
-        // Price comes from the database, never from the client.
-        const [ticketRows] = await conn.query('SELECT Type_Name, Base_Fare FROM Ticket_Type WHERE TicketTypeID = ?', [ticketTypeId]);
-        if (ticketRows.length === 0) throw new HttpError(400, 'Invalid ticket type');
-        if (ticketRows[0].Type_Name !== seatRows[0].Seat_Class) {
-            throw new HttpError(400, `Seat is in ${seatRows[0].Seat_Class} class but a ${ticketRows[0].Type_Name} ticket was selected`);
-        }
-
-        const [methodRows] = await conn.query('SELECT 1 FROM Payment_Method WHERE PaymentMethodID = ?', [paymentMethodId]);
-        if (methodRows.length === 0) throw new HttpError(400, 'Invalid payment method');
-
-        // Make sure the Flight_Seat row exists, then lock it. Any concurrent
-        // booking for the same seat waits here until we commit or roll back.
-        await conn.query('INSERT IGNORE INTO Flight_Seat (FlightID, SeatID, Is_Booked) VALUES (?, ?, 0)', [flightId, seatId]);
-        const [lockRows] = await conn.query(
-            'SELECT Is_Booked FROM Flight_Seat WHERE FlightID = ? AND SeatID = ? FOR UPDATE',
-            [flightId, seatId]
-        );
-        if (lockRows[0].Is_Booked) throw new HttpError(409, 'Seat is already booked');
-
-        const totalAmount = Math.round((Number(ticketRows[0].Base_Fare) + BOOKING_TAX) * 100) / 100;
-
-        const [bookingResult] = await conn.query(
-            `INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID)
-             VALUES (?, ?, 'Confirmed', ?, ?)`,
-            [passengerId, flightId, totalAmount, ticketTypeId]
-        );
-        const bookingId = bookingResult.insertId;
-
-        await conn.query('INSERT INTO Booking_Seat (BookingID, SeatID) VALUES (?, ?)', [bookingId, seatId]);
-        await conn.query('UPDATE Flight_Seat SET Is_Booked = 1 WHERE FlightID = ? AND SeatID = ?', [flightId, seatId]);
-
-        // NOTE: demo payment. No payment processor is contacted.
-        const transactionId = `TXN-${Date.now()}-${bookingId}`;
-        await conn.query(
-            `INSERT INTO Payment (BookingID, Amount, PaymentMethodID, TransactionID, Payment_Status)
-             VALUES (?, ?, ?, ?, 'Completed')`,
-            [bookingId, totalAmount, paymentMethodId, transactionId]
-        );
-
         await conn.commit();
-
-        const [details] = await pdb.query(
-            `SELECT
-                b.BookingID, b.Booking_Date, b.Booking_Status, b.Total_Amount,
-                p.Fname, p.Lname, p.Email,
-                f.Flight_Number, f.Flight_Date, f.Departure_Time,
-                orig.IATA_Code AS Origin, dest.IATA_Code AS Destination,
-                s.Seat_Number, tt.Type_Name, pay.TransactionID
-             FROM Booking b
-             INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
-             INNER JOIN Flight f ON b.FlightID = f.FlightID
-             INNER JOIN Route r ON f.RouteID = r.RouteID
-             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
-             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
-             INNER JOIN Booking_Seat bs ON b.BookingID = bs.BookingID
-             INNER JOIN Seat s ON bs.SeatID = s.SeatID
-             INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
-             INNER JOIN Payment pay ON b.BookingID = pay.BookingID
-             WHERE b.BookingID = ?`,
-            [bookingId]
-        );
-
-        console.log(`Booking ${bookingId} created for flight ${flightId}`);
-
-        // Fire-and-forget: email sending never blocks or fails the booking response.
-        sendBookingConfirmationEmail({
-            ...details[0],
-            Email: req.user.email || details[0].Email
-        });
-
-        res.status(201).json({
-            message: 'Booking created successfully',
-            booking: details[0]
-        });
     } catch (err) {
         if (conn) await conn.rollback().catch(() => {});
-        if (err instanceof HttpError) {
-            return res.status(err.status).json({ message: err.message });
-        }
-        console.error('Create booking error:', err);
-        res.status(500).json({ message: 'Error creating booking' });
+        throw err;
     } finally {
         if (conn) conn.release();
+    }
+
+    const tickets = await loadTickets(pdb, bookingIds);
+    console.log(`Order ${orderRef}: ${tickets.length} ticket(s) booked`);
+
+    // Fire-and-forget: sending the e-mail never blocks or fails the booking.
+    (async () => {
+        try {
+            const pdfs = await Promise.all(tickets.map(async (t) => ({
+                filename: `boarding-pass-${t.Flight_Number}-${t.Seat_Number || t.BookingID}.pdf`,
+                content: await buildBoardingPassPdf(t)
+            })));
+            await sendBookingConfirmationEmail(tickets, req.user.email, pdfs);
+        } catch (e) {
+            console.error('Could not send the confirmation e-mail:', e.message);
+        }
+    })();
+
+    return { orderRef, tickets };
+}
+
+function sendOrderError(res, err, label) {
+    if (err instanceof HttpError) return res.status(err.status).json({ message: err.message });
+    console.error(`${label}:`, err);
+    return res.status(500).json({ message: 'Error creating booking' });
+}
+
+// Several tickets at once (the normal path used by the website).
+app.post('/api/bookings/create-batch', authenticateToken, async (req, res) => {
+    try {
+        const { orderRef, tickets } = await createOrder(req, req.body.items, req.body.paymentMethodId);
+        res.status(201).json({ message: 'Booking created successfully', orderRef, bookings: tickets });
+    } catch (err) {
+        sendOrderError(res, err, 'Create batch error');
+    }
+});
+
+// A single ticket (kept for older clients).
+app.post('/api/bookings/create', authenticateToken, async (req, res) => {
+    try {
+        const { tickets } = await createOrder(req, [req.body], req.body.paymentMethodId);
+        res.status(201).json({ message: 'Booking created successfully', booking: tickets[0] });
+    } catch (err) {
+        sendOrderError(res, err, 'Create booking error');
+    }
+});
+
+// Boarding pass as a PDF with a QR code. Only the ticket's owner (or an admin).
+app.get('/api/bookings/:bookingId/boarding-pass', authenticateToken, async (req, res) => {
+    const bookingId = parseInt(req.params.bookingId, 10);
+    if (!Number.isInteger(bookingId)) return res.status(400).json({ message: 'Invalid booking ID' });
+    try {
+        const [ticket] = await loadTickets(pdb, [bookingId]);
+        // Same answer for "missing" and "not yours" so IDs can't be probed.
+        if (!ticket || (!isAdmin(req.user) && !sameEmail(ticket.Email, req.user.email))) {
+            return res.status(404).json({ message: 'Booking not found' });
+        }
+        if (ticket.Booking_Status === 'Cancelled') {
+            return res.status(400).json({ message: 'This booking was cancelled, so it has no boarding pass' });
+        }
+        const pdf = await buildBoardingPassPdf(ticket);
+        res.set({
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="boarding-pass-${ticket.Flight_Number}-${ticket.Seat_Number || bookingId}.pdf"`,
+            'Content-Length': pdf.length
+        });
+        res.send(pdf);
+    } catch (err) {
+        console.error('Boarding pass error:', err);
+        res.status(500).json({ message: 'Could not create the boarding pass' });
+    }
+});
+
+// Tickets of an order, for the confirmation page (owner or admin).
+app.post('/api/bookings/tickets', authenticateToken, async (req, res) => {
+    const ids = (Array.isArray(req.body.bookingIds) ? req.body.bookingIds : [])
+        .map((n) => parseInt(n, 10)).filter(Number.isInteger).slice(0, MAX_TICKETS_PER_ORDER);
+    if (ids.length === 0) return res.status(400).json({ message: 'No bookings given' });
+    try {
+        const tickets = (await loadTickets(pdb, ids))
+            .filter((t) => isAdmin(req.user) || sameEmail(t.Email, req.user.email));
+        res.json({ bookings: tickets });
+    } catch (err) {
+        console.error('Tickets error:', err);
+        res.status(500).json({ message: 'Error loading tickets' });
     }
 });
 
