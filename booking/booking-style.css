@@ -653,3 +653,16 @@ select {
         font-size: 24px;
     }
 }
+/* ---------- Price calendar ---------- */
+.price-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-bottom: 16px; }
+.price-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-soft); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, transform .15s; }
+.price-day:hover:not(:disabled) { border-color: var(--brand); transform: translateY(-2px); }
+.price-day.active { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand) inset; }
+.price-day.empty { opacity: .5; cursor: default; }
+.pd-date { font-size: 12px; color: var(--muted); font-weight: 600; text-align: center; }
+.pd-fare { font-size: 15px; font-weight: 800; }
+.price-day.cheapest .pd-fare { color: #16a34a; }
+@media (max-width: 640px) {
+    .price-strip { display: flex; overflow-x: auto; padding-bottom: 6px; }
+    .price-day { min-width: 92px; flex: 0 0 auto; }
+}

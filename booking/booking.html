@@ -150,6 +150,7 @@
         <!-- Search Results -->
         <div class="search-results" id="resultsSection" style="display: none;">
             <div class="card">
+                <div class="price-strip" id="priceStrip" hidden aria-label="Fares around your date"></div>
                 <div class="leg-bar" id="legBar" hidden></div>
                 <div class="results-header">
                     <h2 id="resultsTitle">Available Flights</h2>
@@ -390,6 +391,7 @@
                 const data = await response.json();
                 console.log('✅ Search results:', data);
 
+                loadPriceStrip();
                 if (data.flights && data.flights.length > 0) {
                     outboundResults = data.flights;
                     displayFlights(data.flights);
@@ -625,11 +627,46 @@
                 stage = 'outbound';
                 updateLegBar();
                 displayFlights(outboundResults);
+                loadPriceStrip();
             });
+        }
+
+        // Cheapest fare for each day around the chosen date; clicking a day searches it.
+        async function loadPriceStrip() {
+            const strip = document.getElementById('priceStrip');
+            const s = currentSearch;
+            if (!s) return;
+            try {
+                let q = `origin=${encodeURIComponent(s.origin)}&destination=${encodeURIComponent(s.destination)}&date=${s.date}`;
+                if (s.flightClass) q += `&class=${encodeURIComponent(s.flightClass)}`;
+                const res = await fetch(`${API_BASE_URL}/flights/prices?${q}`);
+                if (!res.ok) throw new Error();
+                const days = (await res.json()).days;
+                const cheapest = Math.min(...days.filter(d => d.fare !== null).map(d => d.fare));
+                strip.innerHTML = '';
+                days.forEach(d => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'price-day' + (d.date === s.date ? ' active' : '') + (d.fare === null ? ' empty' : '') + (d.fare === cheapest ? ' cheapest' : '');
+                    b.disabled = d.fare === null;
+                    const label = new Date(d.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                    b.innerHTML = '<span class="pd-date"></span><span class="pd-fare"></span>';
+                    b.querySelector('.pd-date').textContent = label;
+                    b.querySelector('.pd-fare').textContent = d.fare === null ? 'No flights' : '$' + d.fare.toFixed(0);
+                    b.addEventListener('click', () => {
+                        document.getElementById('departureDate').value = d.date;
+                        document.getElementById('departureDate').dispatchEvent(new Event('change'));
+                        document.getElementById('searchForm').requestSubmit();
+                    });
+                    strip.appendChild(b);
+                });
+                strip.hidden = false;
+            } catch (e) { strip.hidden = true; }
         }
 
         async function loadReturnFlights() {
             const s = currentSearch;
+            document.getElementById('priceStrip').hidden = true;
             document.getElementById('flightResults').innerHTML = '<div class="skeleton-card"><div class="skeleton skeleton-line medium"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div>';
             document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
             try {

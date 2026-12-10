@@ -141,6 +141,51 @@ function registerFeatureRoutes(app, deps) {
     }));
 
     // ---------------------------------------------------------------------------
+    // Price calendar: cheapest fare per day for 7 days around the chosen date
+    // ---------------------------------------------------------------------------
+    app.get('/api/flights/prices', wrap(async (req, res) => {
+        const { origin = '', destination = '', date = '', class: cls = '' } = req.query;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new HttpError(400, 'Date must be in YYYY-MM-DD format');
+        const params = [date, date];
+        let extra = '';
+        if (String(origin).trim()) {
+            extra += ' AND (orig.City LIKE ? OR orig.IATA_Code LIKE ? OR orig.Airport_Name LIKE ?)';
+            params.push(...Array(3).fill(`%${String(origin).trim()}%`));
+        }
+        if (String(destination).trim()) {
+            extra += ' AND (dest.City LIKE ? OR dest.IATA_Code LIKE ? OR dest.Airport_Name LIKE ?)';
+            params.push(...Array(3).fill(`%${String(destination).trim()}%`));
+        }
+        if (String(cls).trim()) { extra += ' AND tt.Type_Name = ?'; params.push(String(cls).trim()); }
+
+        const [rows] = await pdb.query(
+            `SELECT DATE_FORMAT(f.Flight_Date, '%Y-%m-%d') AS Day, MIN(tt.Base_Fare) AS Fare, COUNT(DISTINCT f.FlightID) AS Flights
+             FROM Flight f
+             INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+             CROSS JOIN Ticket_Type tt
+             WHERE fs.Status_Name IN ('Scheduled', 'Boarding') AND f.Departure_Time > NOW()
+               AND f.Flight_Date BETWEEN DATE_SUB(?, INTERVAL 3 DAY) AND DATE_ADD(?, INTERVAL 3 DAY)
+               AND EXISTS (SELECT 1 FROM Seat st INNER JOIN Flight_Seat fls ON fls.SeatID = st.SeatID AND fls.FlightID = f.FlightID
+                           WHERE st.AircraftID = f.AircraftID AND st.Seat_Class = tt.Type_Name AND fls.Is_Booked = 0)
+               ${extra}
+             GROUP BY Day`,
+            params
+        );
+        const byDay = new Map(rows.map((r) => [r.Day, r]));
+        const base = new Date(`${date}T00:00:00Z`);
+        const days = [];
+        for (let i = -3; i <= 3; i++) {
+            const d = new Date(base.getTime() + i * 86400000).toISOString().slice(0, 10);
+            const r = byDay.get(d);
+            days.push({ date: d, fare: r ? Number(r.Fare) : null, flights: r ? r.Flights : 0 });
+        }
+        res.json({ days });
+    }));
+
+    // ---------------------------------------------------------------------------
     // Flights: cancel everything on a flight, tell the passengers
     // ---------------------------------------------------------------------------
 
