@@ -84,4 +84,9 @@ async function buildBoardingPassPdf(t) {
     return done;
 }
 
-module.exports = { buildBoardingPassPdf, ticketCode };
+/** The same QR code as a data: URL, for showing it on the web page. */
+async function ticketQrDataUrl(t) {
+    return QRCode.toDataURL(ticketCode(t), { margin: 1, width: 240, errorCorrectionLevel: 'M' });
+}
+
+module.exports = { buildBoardingPassPdf, ticketCode, ticketQrDataUrl };

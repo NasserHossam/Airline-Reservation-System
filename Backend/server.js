@@ -11,7 +11,7 @@ const rateLimit = require('express-rate-limit');
 const { body, validationResult } = require('express-validator');
 const crypto = require('crypto');
 const dns = require('dns').promises;
-const { buildBoardingPassPdf } = require('./boardingPass');
+const { buildBoardingPassPdf, ticketQrDataUrl } = require('./boardingPass');
 const { sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured } = require('./mailer');
 
 // Fail fast with a clear message if required env vars are missing,
@@ -1210,7 +1210,8 @@ app.post('/api/bookings/tickets', authenticateToken, async (req, res) => {
     try {
         const tickets = (await loadTickets(pdb, ids))
             .filter((t) => isAdmin(req.user) || sameEmail(t.Email, req.user.email));
-        res.json({ bookings: tickets });
+        const withQr = await Promise.all(tickets.map(async (t) => ({ ...t, QR: await ticketQrDataUrl(t) })));
+        res.json({ bookings: withQr });
     } catch (err) {
         console.error('Tickets error:', err);
         res.status(500).json({ message: 'Error loading tickets' });
