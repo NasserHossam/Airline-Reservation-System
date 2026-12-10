@@ -162,7 +162,8 @@ const pollLimiter = rateLimit({
 // data, via POST /api/passengers/create during the booking flow.
 app.post('/api/signup',
   [
-    body('name').trim().isLength({ min: 2, max: 100 }).withMessage('Name must be between 2 and 100 characters'),
+    body('firstName').trim().isLength({ min: 1, max: 50 }).withMessage('Please enter your first name'),
+    body('lastName').trim().isLength({ min: 1, max: 50 }).withMessage('Please enter your last name'),
     body('email').trim().isEmail().withMessage('Please enter a valid email address').normalizeEmail(),
     body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters')
   ],
@@ -172,11 +173,9 @@ app.post('/api/signup',
         return res.status(400).json({ message: errors.array()[0].msg });
     }
 
-    const { name, email, password } = req.body;
-
-    const nameParts = name.trim().split(/\s+/);
-    const fname = nameParts[0];
-    const lname = nameParts.slice(1).join(' ') || nameParts[0];
+    const { firstName, lastName, email, password } = req.body;
+    const fname = firstName.trim();
+    const lname = lastName.trim();
 
     try {
         if (!(await domainCanReceiveMail(email))) {
@@ -571,15 +570,16 @@ app.put('/api/profile/update', authenticateToken, (req, res) => {
         return res.status(403).json({ message: 'Forbidden' });
     }
 
-    const nameParts = name.trim().split(' ');
+    const nameParts = name.trim().split(/\s+/);
     const fname = nameParts[0];
-    const lname = nameParts.slice(1).join(' ') || nameParts[0];
+    // If only one word was given, keep the existing last name instead of copying the first name.
+    const lname = nameParts.slice(1).join(' ') || null;
 
     // Handle empty date of birth - convert empty string to NULL
     const dateOfBirth = dob && dob.trim() !== '' ? dob : null;
     const phoneNumber = phone && phone.trim() !== '' ? phone : null;
 
-    const updateQuery = 'UPDATE User SET Fname = ?, Lname = ?, Phone = ?, Date_of_Birth = ? WHERE UserID = ?';
+    const updateQuery = 'UPDATE User SET Fname = ?, Lname = COALESCE(?, Lname), Phone = ?, Date_of_Birth = ? WHERE UserID = ?';
     db.query(updateQuery, [fname, lname, phoneNumber, dateOfBirth, userId], (err, result) => {
         if (err) {
             console.error('Update error:', err);

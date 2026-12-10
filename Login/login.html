@@ -53,9 +53,15 @@
             <p class="subtitle">Sign up to get started</p>
             
             <form>
-                <div class="input-group">
-                    <label for="signup-name">Full Name</label>
-                    <input type="text" id="signup-name" placeholder="Enter your full name" required>
+                <div style="display: flex; gap: 12px;">
+                    <div class="input-group" style="flex: 1; min-width: 0;">
+                        <label for="signup-first-name">First Name</label>
+                        <input type="text" id="signup-first-name" placeholder="First name" required maxlength="50" autocomplete="given-name">
+                    </div>
+                    <div class="input-group" style="flex: 1; min-width: 0;">
+                        <label for="signup-last-name">Last Name</label>
+                        <input type="text" id="signup-last-name" placeholder="Last name" required maxlength="50" autocomplete="family-name">
+                    </div>
                 </div>
                 
                 <div class="input-group">
@@ -280,7 +286,8 @@
         signupForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             
-            const name = document.getElementById('signup-name').value;
+            const firstName = document.getElementById('signup-first-name').value.trim();
+            const lastName = document.getElementById('signup-last-name').value.trim();
             const email = document.getElementById('signup-email').value;
             const password = document.getElementById('signup-password').value;
             const confirmPassword = document.getElementById('signup-confirm').value;
@@ -311,7 +318,7 @@
                     headers: {
                         'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify({ name, email, password })
+                    body: JSON.stringify({ firstName, lastName, email, password })
                 });
                 
                 const data = await response.json();
