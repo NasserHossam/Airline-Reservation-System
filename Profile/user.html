@@ -350,10 +350,10 @@
                 return `
                     <div class="booking-item" data-booking-id="${b.BookingID}">
                         <div class="booking-item-info">
-                            <h4>${b.Flight_Number} · ${b.Origin} → ${b.Destination}</h4>
-                            <p>${flightDate} &nbsp;•&nbsp; Seat ${b.Seat_Number || 'N/A'} &nbsp;•&nbsp; ${b.Type_Name}</p>
+                            <h4>${escapeHtml(b.Flight_Number)} · ${escapeHtml(b.Origin)} → ${escapeHtml(b.Destination)}</h4>
+                            <p>${flightDate} &nbsp;•&nbsp; Seat ${escapeHtml(b.Seat_Number || 'N/A')} &nbsp;•&nbsp; ${escapeHtml(b.Type_Name)}</p>
                             <p>$${Number(b.Total_Amount).toFixed(2)} &nbsp;•&nbsp;
-                                <span class="booking-status ${statusClass}">${b.Booking_Status}</span>
+                                <span class="booking-status ${escapeHtml(statusClass)}">${escapeHtml(b.Booking_Status)}</span>
                             </p>
                         </div>
                         ${canCancel ? `<button class="btn-cancel-booking" onclick="cancelBooking(${b.BookingID})">Cancel Booking</button>` : ''}

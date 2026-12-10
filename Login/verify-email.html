@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Email - AeroBooker</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Video Background -->
+    <div class="background">
+        <video autoplay muted loop playsinline>
+            <source src="media/background.mp4.mp4" type="video/mp4">
+        </video>
+        <div class="overlay"></div>
+    </div>
+
+    <div class="container">
+        <div class="form-container">
+            <h1 id="title">Verifying your email…</h1>
+            <p class="subtitle" id="message">Please wait a moment.</p>
+
+            <div class="switch-form">
+                <p><a href="login.html">Go to Login</a></p>
+            </div>
+        </div>
+    </div>
+
+    <script src="../shared/config.js"></script>
+    <script>
+        const titleEl = document.getElementById('title');
+        const messageEl = document.getElementById('message');
+
+        // The link in the email looks like verify-email.html?token=abc123...
+        const token = new URLSearchParams(window.location.search).get('token');
+
+        (async () => {
+            if (!token) {
+                titleEl.textContent = 'Link problem';
+                messageEl.textContent = 'This verification link is missing its token. Please use the link from your email.';
+                return;
+            }
+
+            try {
+                const response = await authFetch('/auth/verify-email', {
+                    method: 'POST',
+                    body: JSON.stringify({ token })
+                });
+                const data = await response.json();
+
+                if (response.ok) {
+                    titleEl.textContent = 'Email verified ✓';
+                    messageEl.textContent = data.message;
+                    setTimeout(() => { window.location.href = 'login.html'; }, 3000);
+                } else {
+                    titleEl.textContent = 'Verification failed';
+                    messageEl.textContent = data.message || 'This link is invalid or has expired.';
+                }
+            } catch (error) {
+                console.error('Verify email error:', error);
+                titleEl.textContent = 'Something went wrong';
+                messageEl.textContent = 'Could not reach the server. Please try again.';
+            }
+        })();
+    </script>
+</body>
+</html>

@@ -107,7 +107,7 @@
         // Load dashboard statistics
         async function loadDashboardStats() {
             try {
-                const response = await fetch(`${API_BASE_URL}/dashboard/stats`);
+                const response = await authFetch('/dashboard/stats');
                 const data = await response.json();
                 console.log(data)
 
@@ -194,7 +194,7 @@
         // Load recent flights
         async function loadRecentFlights() {
             try {
-                const response = await fetch(`${API_BASE_URL}/dashboard/recent-flights`);
+                const response = await authFetch('/dashboard/recent-flights');
                 const data = await response.json();
                 console.log(data)
 
@@ -203,8 +203,8 @@
                     <div class="activity-item">
                         <div class="activity-icon">✈️</div>
                         <div class="activity-details">
-                            <h4>${f.Flight_Number} | ${f.Origin_City} → ${f.Destination_City}</h4>
-                            <p>Status: ${f.Flight_Status}</p>
+                            <h4>${escapeHtml(f.Flight_Number)} | ${escapeHtml(f.Origin_City)} → ${escapeHtml(f.Destination_City)}</h4>
+                            <p>Status: ${escapeHtml(f.Flight_Status)}</p>
                         </div>
                     </div>
                 `).join('');

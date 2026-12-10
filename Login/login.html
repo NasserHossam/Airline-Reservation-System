@@ -80,6 +80,19 @@
                 <p>Already have an account? <a href="#" id="showLogin">Login</a></p>
             </div>
         </div>
+        <div class="form-container hidden" id="waitingPanel">
+            <h1>Check your email ✉️</h1>
+            <p class="subtitle">We sent a verification link to <strong id="waitingEmail"></strong></p>
+            <p style="text-align:center; margin: 18px 0; font-size: 14px; line-height: 1.5;">
+                Open that inbox and click the link. This page is waiting and will log you in automatically as soon as you confirm.
+            </p>
+            <p id="waitingStatus" style="text-align:center; margin: 12px 0; font-size: 14px; opacity: .8;">⏳ Waiting for confirmation…</p>
+            <button type="button" class="btn btn-primary" id="resendBtn">Resend email</button>
+            <div class="switch-form">
+                <p><a href="#" id="cancelWaiting">Use a different email</a></p>
+            </div>
+        </div>
+
     </div>
 
     <script src="../shared/config.js"></script>
@@ -103,6 +116,84 @@
             e.preventDefault();
             signupFormContainer.classList.add('hidden');
             loginFormContainer.classList.remove('hidden');
+        });
+
+        // ===== Waiting for the user to click the link in their email =====
+        const waitingPanel = document.getElementById('waitingPanel');
+        const waitingStatus = document.getElementById('waitingStatus');
+        let pollTimer = null;
+        let pendingEmail = '';
+
+        function stopPolling() {
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        }
+
+        function startWaiting(email, pollToken) {
+            pendingEmail = email;
+            document.getElementById('waitingEmail').textContent = email;
+            signupFormContainer.classList.add('hidden');
+            loginFormContainer.classList.add('hidden');
+            waitingPanel.classList.remove('hidden');
+            waitingStatus.textContent = '⏳ Waiting for confirmation…';
+
+            const startedAt = Date.now();
+            stopPolling();
+            pollTimer = setInterval(async () => {
+                // Give up after 30 minutes of waiting on this page.
+                if (Date.now() - startedAt > 30 * 60 * 1000) {
+                    stopPolling();
+                    waitingStatus.textContent = 'This page stopped waiting. Click the link in your email, then log in.';
+                    return;
+                }
+                try {
+                    const res = await fetch(`${API_BASE_URL}/auth/verification-status`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ pollToken })
+                    });
+                    const data = await res.json();
+
+                    if (res.status === 401 || res.status === 404) {
+                        stopPolling();
+                        waitingStatus.textContent = data.message;
+                        return;
+                    }
+                    if (data.verified) {
+                        stopPolling();
+                        waitingStatus.textContent = '✅ Email confirmed! Logging you in…';
+                        localStorage.clear();
+                        localStorage.setItem('user', JSON.stringify(data.user));
+                        localStorage.setItem('token', data.token);
+                        setTimeout(() => { window.location.href = '../home/home.html'; }, 800);
+                    }
+                } catch (e) {
+                    // Network hiccup: keep waiting, try again on the next tick.
+                }
+            }, 4000);
+        }
+
+        document.getElementById('resendBtn').addEventListener('click', async () => {
+            const btn = document.getElementById('resendBtn');
+            btn.disabled = true;
+            try {
+                const r = await fetch(`${API_BASE_URL}/auth/resend-verification`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: pendingEmail })
+                });
+                const d = await r.json();
+                waitingStatus.textContent = r.ok ? '📧 A new link was sent. Waiting for confirmation…' : d.message;
+            } catch (e) {
+                waitingStatus.textContent = 'Could not reach the server.';
+            }
+            setTimeout(() => { btn.disabled = false; }, 30000);
+        });
+
+        document.getElementById('cancelWaiting').addEventListener('click', (e) => {
+            e.preventDefault();
+            stopPolling();
+            waitingPanel.classList.add('hidden');
+            signupFormContainer.classList.remove('hidden');
         });
 
         // Login Form Submission
@@ -156,7 +247,23 @@
                 } else {
                     // Show error message
                     console.error('❌ Login failed:', data.message);
-                    alert(data.message || 'Login failed. Please check your credentials.');
+                    if (data.code === 'EMAIL_NOT_VERIFIED') {
+                        if (confirm(data.message + '\n\nSend a new verification email to ' + email + '?')) {
+                            try {
+                                const r = await fetch(`${API_BASE_URL}/auth/resend-verification`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ email })
+                                });
+                                const d = await r.json();
+                                alert(d.message);
+                            } catch (e2) {
+                                alert('Could not reach the server.');
+                            }
+                        }
+                    } else {
+                        alert(data.message || 'Login failed. Please check your credentials.');
+                    }
                     submitBtn.disabled = false;
                     submitBtn.textContent = 'Login';
                 }
@@ -209,7 +316,20 @@
                 
                 const data = await response.json();
                 
-                if (response.ok) {
+                if (response.ok && data.needsVerification && data.pollToken) {
+                    // New account: show the waiting screen and auto-continue once the email link is clicked.
+                    startWaiting(data.email || email, data.pollToken);
+                    signupForm.reset();
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Sign Up';
+                } else if (response.ok && data.needsVerification) {
+                    alert(data.message);
+                    signupForm.reset();
+                    signupFormContainer.classList.add('hidden');
+                    loginFormContainer.classList.remove('hidden');
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Sign Up';
+                } else if (response.ok) {
                     console.log('✅ Signup successful:', data);
                     
                     // Clear any old data first

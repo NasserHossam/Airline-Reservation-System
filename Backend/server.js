@@ -10,7 +10,8 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { body, validationResult } = require('express-validator');
 const crypto = require('crypto');
-const { sendBookingConfirmationEmail, sendPasswordResetEmail } = require('./mailer');
+const dns = require('dns').promises;
+const { sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured } = require('./mailer');
 
 // Fail fast with a clear message if required env vars are missing,
 // instead of silently connecting with `undefined` values.
@@ -36,24 +37,50 @@ const authLimiter = rateLimit({
     max: 20,
     message: { message: 'Too many attempts, please try again later.' }
 });
-app.use(['/api/login', '/api/signup', '/api/auth/forgot-password'], authLimiter);
+app.use(['/api/login', '/api/signup', '/api/auth/forgot-password', '/api/auth/resend-verification'], authLimiter);
+
+// Contact form: tighter limit so it can't be used to spam the inbox.
+const contactLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: { message: 'Too many messages, please try again later.' }
+});
 
 // MySQL Database Connection
-const db = mysql.createConnection({
+// A connection POOL (not a single shared connection): each request gets its own
+// connection, so one request's transaction can never commit or roll back
+// another's. `db` is the callback API, `pdb` the promise API (used for
+// transactions, via pdb.getConnection()).
+const pool = mysql.createPool({
     host: process.env.DB_HOST,
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME
+    database: process.env.DB_NAME,
+    waitForConnections: true,
+    connectionLimit: 10
 });
+const db = pool;
+const pdb = pool.promise();
 
-// Connect to MySQL
-db.connect((err) => {
+pool.getConnection((err, connection) => {
     if (err) {
         console.error('Error connecting to MySQL:', err);
         return;
     }
     console.log(`Connected to ${process.env.DB_NAME} database`);
+    connection.release();
 });
+
+// Error carrying an HTTP status, thrown inside async route handlers.
+class HttpError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+const isAdmin = (user) => !!user && user.role === 'Admin';
+const sameEmail = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
 
 // JWT Secret Key
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -90,7 +117,49 @@ function requireAdmin(req, res, next) {
     next();
 }
 
-// ==================== SIGNUP ENDPOINT - CREATES BOTH USER AND PASSENGER ====================
+// ==================== EMAIL VERIFICATION HELPER ====================
+// Creates a fresh one-time token (only its SHA-256 hash is stored), then
+// emails the verification link. Resolves true if the email was sent.
+async function issueVerificationEmail(user) {
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+
+    await pdb.query(
+        'UPDATE User SET VerifyToken = ?, VerifyExpires = ? WHERE UserID = ?',
+        [tokenHash, expires, user.UserID]
+    );
+
+    const link = `${process.env.FRONTEND_URL}/Login/verify-email.html?token=${rawToken}`;
+    return sendVerificationEmail({ Fname: user.Fname, Email: user.Email }, link);
+}
+
+// Rejects addresses whose domain can't receive mail at all (typos like
+// "gmial.com", made-up domains). It cannot prove the mailbox exists: only the
+// verification link can do that.
+async function domainCanReceiveMail(email) {
+    const domain = String(email).split('@')[1];
+    if (!domain) return false;
+    try {
+        const records = await dns.resolveMx(domain);
+        return records.length > 0;
+    } catch (err) {
+        // Temporary DNS trouble: don't block a possibly-real user; the email itself decides.
+        if (err.code === 'ENOTFOUND' || err.code === 'ENODATA') return false;
+        return true;
+    }
+}
+
+// Light limiter for the sign-up page polling "has this email been verified yet?"
+const pollLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 400,
+    message: { message: 'Too many checks, please wait a moment.' }
+});
+
+// ==================== SIGNUP ENDPOINT ====================
+// Creates only the User row. The Passenger record is created later, with real
+// data, via POST /api/passengers/create during the booking flow.
 app.post('/api/signup',
   [
     body('name').trim().isLength({ min: 2, max: 100 }).withMessage('Name must be between 2 and 100 characters'),
@@ -105,102 +174,72 @@ app.post('/api/signup',
 
     const { name, email, password } = req.body;
 
-    const nameParts = name.trim().split(' ');
+    const nameParts = name.trim().split(/\s+/);
     const fname = nameParts[0];
     const lname = nameParts.slice(1).join(' ') || nameParts[0];
 
-    // Check if email exists in User table
-    const checkEmailQuery = 'SELECT * FROM User WHERE Email = ?';
-    db.query(checkEmailQuery, [email], async (err, results) => {
-        if (err) {
-            console.error('Database error:', err);
-            return res.status(500).json({ message: 'Server error' });
+    try {
+        if (!(await domainCanReceiveMail(email))) {
+            return res.status(400).json({ message: 'That email address looks invalid: its domain cannot receive mail. Please check for typos.' });
         }
 
-        if (results.length > 0) {
+        const [existing] = await pdb.query('SELECT UserID, Fname, Email_Verified FROM User WHERE Email = ?', [email]);
+        if (existing.length > 0) {
+            // Registered but never verified: send a fresh link instead of a dead end.
+            if (!existing[0].Email_Verified) {
+                await issueVerificationEmail({ UserID: existing[0].UserID, Fname: existing[0].Fname, Email: email });
+                return res.status(200).json({
+                    needsVerification: true,
+                    message: 'This email is registered but not verified yet. We sent you a new verification link.'
+                });
+            }
             return res.status(400).json({ message: 'Email already exists' });
         }
 
-        try {
-            const hashedPassword = await bcrypt.hash(password, 10);
+        const hashedPassword = await bcrypt.hash(password, 10);
 
-            // Start transaction to create both User and Passenger records
-            db.beginTransaction((err) => {
-                if (err) {
-                    console.error('Transaction error:', err);
-                    return res.status(500).json({ message: 'Server error' });
-                }
+        // If SMTP isn't configured nobody could ever verify, so skip verification.
+        const verifyRequired = isEmailConfigured();
+        const [result] = await pdb.query(
+            'INSERT INTO User (Fname, Lname, Email, Password, Role, Email_Verified) VALUES (?, ?, ?, ?, ?, ?)',
+            [fname, lname, email, hashedPassword, 'User', verifyRequired ? 0 : 1]
+        );
+        console.log(`Created user ${result.insertId}`);
 
-                // Step 1: Insert into User table
-                const insertUserQuery = 'INSERT INTO User (Fname, Lname, Email, Password, Role) VALUES (?, ?, ?, ?, ?)';
-                db.query(insertUserQuery, [fname, lname, email, hashedPassword, 'User'], (err, userResult) => {
-                    if (err) {
-                        console.error('Insert user error:', err);
-                        return db.rollback(() => {
-                            res.status(500).json({ message: 'Error creating account' });
-                        });
-                    }
-
-                    const userId = userResult.insertId;
-
-                    // Note: we deliberately do NOT create a Passenger record here.
-                    // A Passenger represents a traveler with real DOB/nationality/
-                    // passport info, which we don't have at signup time. Creating
-                    // one here previously used fake placeholder values
-                    // ('2000-01-01', 'Unknown', a generated TEMP passport number),
-                    // which polluted the Passenger table with junk data.
-                    // The real Passenger record is created later, with real data
-                    // the user types in, via POST /api/passengers/create during
-                    // the booking flow (see Passenger/passanger.html).
-
-                    // Commit transaction
-                    db.commit((err) => {
-                        if (err) {
-                            console.error('Commit error:', err);
-                            return db.rollback(() => {
-                                res.status(500).json({ message: 'Error committing transaction' });
-                            });
-                        }
-
-                        // Get user data
-                        const getUserQuery = 'SELECT UserID, Fname, Lname, Email, Phone, Date_of_Birth, CreatedAt, Role FROM User WHERE UserID = ?';
-                        db.query(getUserQuery, [userId], (err, userResults) => {
-                            if (err) {
-                                console.error('Fetch user error:', err);
-                                return res.status(500).json({ message: 'Error fetching user data' });
-                            }
-
-                            const user = userResults[0];
-                            const token = jwt.sign(
-                                { id: user.UserID, email: user.Email, role: user.Role },
-                                JWT_SECRET,
-                                { expiresIn: JWT_EXPIRES_IN }
-                            );
-
-                            console.log(`✅ SUCCESS! Created User (ID: ${userId}) for ${email}`);
-
-                            res.status(201).json({
-                                message: 'Account created successfully',
-                                user: {
-                                    id: user.UserID,
-                                    name: `${user.Fname} ${user.Lname}`,
-                                    email: user.Email,
-                                    phone: user.Phone,
-                                    date_of_birth: user.Date_of_Birth,
-                                    created_at: user.CreatedAt,
-                                    role: user.Role
-                                },
-                                token: token
-                            });
-                        });
-                    });
-                });
+        if (!verifyRequired) {
+            const token = jwt.sign({ id: result.insertId, email, role: 'User' }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+            return res.status(201).json({
+                message: 'Account created successfully',
+                user: { id: result.insertId, name: `${fname} ${lname}`, email, role: 'User' },
+                token
             });
-        } catch (error) {
-            console.error('Hashing error:', error);
-            res.status(500).json({ message: 'Server error' });
         }
-    });
+
+        const sent = await issueVerificationEmail({ UserID: result.insertId, Fname: fname, Email: email });
+        if (!sent) {
+            // Don't leave an unverifiable account behind: the address may be wrong or mail is down.
+            await pdb.query('DELETE FROM User WHERE UserID = ?', [result.insertId]);
+            return res.status(400).json({ message: 'We could not send a verification email to that address. Please check it and try again.' });
+        }
+
+        // Only this browser (which just chose the password) receives the poll token,
+        // so the page can wait for the email click and then log the user in.
+        const pollToken = jwt.sign({ uid: result.insertId, purpose: 'verify-poll' }, JWT_SECRET, { expiresIn: '24h' });
+
+        res.status(201).json({
+            needsVerification: true,
+            pollToken,
+            email,
+            message: 'Account created. Check your inbox and click the verification link to activate it.'
+        });
+    } catch (err) {
+        // Two simultaneous signups with the same email: the UNIQUE index wins.
+        if (err.code === 'ER_DUP_ENTRY') {
+            return res.status(400).json({ message: 'Email already exists' });
+        }
+        console.error('Signup error:', err);
+        res.status(500).json({ message: 'Error creating account' });
+    }
 });
 
 
@@ -239,6 +278,14 @@ app.post('/api/login',
                 return res.status(401).json({ message: 'Invalid email or password' });
             }
 
+            // Checked only after the password is correct, so this can't be used to probe accounts.
+            if (!user.Email_Verified) {
+                return res.status(403).json({
+                    code: 'EMAIL_NOT_VERIFIED',
+                    message: 'Please verify your email address first. Check your inbox for the verification link.'
+                });
+            }
+
             const updateLoginQuery = 'UPDATE User SET Last_Login = NOW() WHERE UserID = ?';
             db.query(updateLoginQuery, [user.UserID]);
 
@@ -275,6 +322,107 @@ app.post('/api/login',
             res.status(500).json({ message: 'Server error' });
         }
     });
+});
+
+// ==================== VERIFY EMAIL ENDPOINT ====================
+app.post('/api/auth/verify-email',
+  [ body('token').notEmpty().withMessage('Verification token is required') ],
+  async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(String(req.body.token)).digest('hex');
+
+    try {
+        const [rows] = await pdb.query(
+            'SELECT UserID, Fname, Email, Email_Verified FROM User WHERE VerifyToken = ? AND VerifyExpires > NOW()',
+            [tokenHash]
+        );
+        if (rows.length === 0) {
+            return res.status(400).json({ message: 'This verification link is invalid or has expired. Please request a new one from the login page.' });
+        }
+
+        await pdb.query(
+            'UPDATE User SET Email_Verified = 1, VerifyToken = NULL, VerifyExpires = NULL WHERE UserID = ?',
+            [rows[0].UserID]
+        );
+
+        sendWelcomeEmail({ Fname: rows[0].Fname, Email: rows[0].Email });
+        res.status(200).json({ message: 'Your email has been verified. You can now log in.' });
+    } catch (err) {
+        console.error('Verify email error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// ==================== VERIFICATION STATUS (POLLED BY THE SIGN-UP PAGE) ====================
+app.post('/api/auth/verification-status', pollLimiter, async (req, res) => {
+    const { pollToken } = req.body || {};
+    let payload;
+    try {
+        payload = jwt.verify(String(pollToken || ''), JWT_SECRET);
+    } catch {
+        return res.status(401).json({ message: 'This sign-up session has expired. Please log in or sign up again.' });
+    }
+    if (payload.purpose !== 'verify-poll') {
+        return res.status(401).json({ message: 'Invalid session' });
+    }
+
+    try {
+        const [rows] = await pdb.query(
+            'SELECT UserID, Fname, Lname, Email, Phone, Date_of_Birth, CreatedAt, Role, Email_Verified FROM User WHERE UserID = ?',
+            [payload.uid]
+        );
+        if (rows.length === 0) {
+            return res.status(404).json({ message: 'Account no longer exists. Please sign up again.' });
+        }
+        const user = rows[0];
+        if (!user.Email_Verified) {
+            return res.status(200).json({ verified: false });
+        }
+
+        const token = jwt.sign({ id: user.UserID, email: user.Email, role: user.Role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+        res.status(200).json({
+            verified: true,
+            user: {
+                id: user.UserID,
+                name: `${user.Fname} ${user.Lname}`,
+                email: user.Email,
+                phone: user.Phone,
+                date_of_birth: user.Date_of_Birth,
+                created_at: user.CreatedAt,
+                role: user.Role
+            },
+            token
+        });
+    } catch (err) {
+        console.error('Verification status error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// ==================== RESEND VERIFICATION ENDPOINT ====================
+// Same generic reply whether or not the account exists (no user enumeration).
+app.post('/api/auth/resend-verification',
+  [ body('email').trim().isEmail().withMessage('Please enter a valid email address').normalizeEmail() ],
+  async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+    }
+
+    res.status(200).json({ message: 'If that account exists and is not verified yet, a new verification link has been sent.' });
+
+    try {
+        const [rows] = await pdb.query('SELECT UserID, Fname, Email, Email_Verified FROM User WHERE Email = ?', [req.body.email]);
+        if (rows.length > 0 && !rows[0].Email_Verified) {
+            await issueVerificationEmail(rows[0]);
+        }
+    } catch (err) {
+        console.error('Resend verification error:', err);
+    }
 });
 
 // ==================== FORGOT PASSWORD ENDPOINT ====================
@@ -361,7 +509,7 @@ app.post('/api/auth/reset-password',
 
         try {
             const hashedPassword = await bcrypt.hash(newPassword, 10);
-            const updateQuery = 'UPDATE User SET Password = ?, ResetPasswordToken = NULL, ResetPasswordExpires = NULL WHERE UserID = ?';
+            const updateQuery = 'UPDATE User SET Password = ?, ResetPasswordToken = NULL, ResetPasswordExpires = NULL, Email_Verified = 1 WHERE UserID = ?';
             db.query(updateQuery, [hashedPassword, userId], (updateErr) => {
                 if (updateErr) {
                     console.error('Failed to update password:', updateErr);
@@ -478,8 +626,8 @@ app.put('/api/profile/change-password', authenticateToken, async (req, res) => {
         return res.status(403).json({ message: 'Forbidden' });
     }
 
-    if (newPassword.length < 6) {
-        return res.status(400).json({ message: 'Password must be at least 6 characters long' });
+    if (newPassword.length < 8) {
+        return res.status(400).json({ message: 'Password must be at least 8 characters long' });
     }
 
     const getUserQuery = 'SELECT Password FROM User WHERE UserID = ?';
@@ -603,12 +751,17 @@ app.get('/api/flights/search', (req, res) => {
         INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
         INNER JOIN Aircraft a ON f.AircraftID = a.AircraftID
         INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
-        INNER JOIN Flight_Seat fls ON f.FlightID = fls.FlightID
         CROSS JOIN Ticket_Type tt
+        INNER JOIN Seat st ON st.AircraftID = f.AircraftID AND st.Seat_Class = tt.Type_Name
+        INNER JOIN Flight_Seat fls ON fls.FlightID = f.FlightID AND fls.SeatID = st.SeatID
         WHERE fs.Status_Name IN ('Scheduled', 'Boarding')
     `;
 
     const params = [];
+
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+        return res.status(400).json({ message: 'Date must be in YYYY-MM-DD format' });
+    }
 
     if (origin && origin.trim() !== '') {
         query += ' AND (orig.City LIKE ? OR orig.IATA_Code LIKE ? OR orig.Airport_Name LIKE ?)';
@@ -657,8 +810,12 @@ app.get('/api/flights/search', (req, res) => {
 // Replace the existing endpoint in your server.js with this updated version
 
 app.get('/api/flights/:flightId/seats', (req, res) => {
-    const { flightId } = req.params;
+    const flightId = parseInt(req.params.flightId, 10);
     const { class: seatClass } = req.query;
+
+    if (!Number.isInteger(flightId)) {
+        return res.status(400).json({ message: 'Invalid flight ID' });
+    }
 
     // First, get the aircraft for this flight
     const getAircraftQuery = `
@@ -706,8 +863,6 @@ app.get('/api/flights/:flightId/seats', (req, res) => {
                 return res.status(500).json({ message: 'Error fetching seats' });
             }
 
-            console.log(`Found ${results.length} seats for flight ${flightId}`);
-            
             res.status(200).json({
                 seats: results
             });
@@ -732,406 +887,317 @@ app.get('/api/airports', (req, res) => {
 });
 
 // ==================== CREATE PASSENGER ENDPOINT ====================
-app.post('/api/passengers/create', authenticateToken, (req, res) => {
-    const { fname, lname, email, phone, dob, nationality, passport, gender } = req.body;
+// A passenger record is always tied to the logged-in account's email, so a
+// user can only ever see and book for passengers they created themselves.
+app.post('/api/passengers/create', authenticateToken, async (req, res) => {
+    const { fname, lname, phone, dob, nationality, passport, gender } = req.body;
 
     if (!fname || !lname || !dob || !nationality || !passport || !gender) {
         return res.status(400).json({ message: 'All required fields must be provided' });
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dob)) || Number.isNaN(Date.parse(dob))) {
+        return res.status(400).json({ message: 'Invalid date of birth' });
+    }
+    if (new Date(dob) > new Date()) {
+        return res.status(400).json({ message: 'Date of birth cannot be in the future' });
+    }
+    if (String(gender).length !== 1) {
+        return res.status(400).json({ message: 'Invalid gender value' });
+    }
 
-    const checkQuery = 'SELECT * FROM Passenger WHERE Passport_Number = ?';
-    db.query(checkQuery, [passport], (err, results) => {
-        if (err) {
-            console.error('Database error:', err);
-            return res.status(500).json({ message: 'Server error' });
-        }
+    const email = req.user.email;
 
-        if (results.length > 0) {
-            return res.status(200).json({
-                message: 'Passenger already exists',
-                passenger: results[0]
-            });
-        }
-
-        const insertQuery = `
-            INSERT INTO Passenger (Fname, Lname, Email, Phone, Date_of_Birth, Nationality, Passport_Number, Gender)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `;
-        
-        db.query(insertQuery, [fname, lname, email, phone, dob, nationality, passport, gender], (err, result) => {
-            if (err) {
-                console.error('Insert error:', err);
-                return res.status(500).json({ message: 'Error creating passenger' });
+    try {
+        const [existing] = await pdb.query('SELECT * FROM Passenger WHERE Passport_Number = ?', [passport]);
+        if (existing.length > 0) {
+            if (!sameEmail(existing[0].Email, email) && !isAdmin(req.user)) {
+                return res.status(409).json({ message: 'This passport number is already registered to another account' });
             }
+            return res.status(200).json({ message: 'Passenger already exists', passenger: existing[0] });
+        }
 
-            const getQuery = 'SELECT * FROM Passenger WHERE PassengerID = ?';
-            db.query(getQuery, [result.insertId], (err, passengerResults) => {
-                if (err) {
-                    console.error('Fetch error:', err);
-                    return res.status(500).json({ message: 'Error fetching passenger data' });
-                }
-
-                res.status(201).json({
-                    message: 'Passenger created successfully',
-                    passenger: passengerResults[0]
-                });
-            });
-        });
-    });
+        const [result] = await pdb.query(
+            `INSERT INTO Passenger (Fname, Lname, Email, Phone, Date_of_Birth, Nationality, Passport_Number, Gender)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [fname, lname, email, phone || null, dob, nationality, passport, gender]
+        );
+        const [created] = await pdb.query('SELECT * FROM Passenger WHERE PassengerID = ?', [result.insertId]);
+        res.status(201).json({ message: 'Passenger created successfully', passenger: created[0] });
+    } catch (err) {
+        if (err.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({ message: 'This passport number is already registered' });
+        }
+        console.error('Create passenger error:', err);
+        res.status(500).json({ message: 'Error creating passenger' });
+    }
 });
 
-// ==================== GET PASSENGER BY EMAIL - ADD THIS HERE ====================
-app.get('/api/passengers/by-email/:email', authenticateToken, (req, res) => {
+// ==================== GET PASSENGER BY EMAIL ====================
+// Callers may only look up their own email (admins may look up any).
+app.get('/api/passengers/by-email/:email', authenticateToken, async (req, res) => {
     const { email } = req.params;
-    
-    const query = 'SELECT PassengerID, Fname, Lname, Email FROM Passenger WHERE Email = ?';
-    db.query(query, [email], (err, results) => {
-        if (err) {
-            console.error('Database error:', err);
-            return res.status(500).json({ message: 'Server error' });
-        }
 
+    if (!isAdmin(req.user) && !sameEmail(email, req.user.email)) {
+        return res.status(403).json({ message: 'Forbidden' });
+    }
+
+    try {
+        const [results] = await pdb.query(
+            'SELECT PassengerID, Fname, Lname, Email FROM Passenger WHERE Email = ? ORDER BY PassengerID LIMIT 1',
+            [email]
+        );
         if (results.length === 0) {
             return res.status(404).json({ message: 'Passenger not found' });
         }
-
-        res.status(200).json({
-            passenger: results[0]
-        });
-    });
+        res.status(200).json({ passenger: results[0] });
+    } catch (err) {
+        console.error('Database error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
 });
 
-// ==================== CREATE BOOKING ENDPOINT - FIXED ====================
-app.post('/api/bookings/create', authenticateToken, (req, res) => {
-    const { passengerId, flightId, seatId, ticketTypeId, paymentMethodId } = req.body;
+// ==================== CREATE BOOKING ENDPOINT ====================
+// Runs in a single transaction on a dedicated pooled connection. The
+// Flight_Seat row is locked with SELECT ... FOR UPDATE so two people can
+// never book the same seat. The price is always taken from the database.
+const BOOKING_TAX = 25.00;
+const BOOKABLE_STATUSES = ['Scheduled', 'Boarding'];
 
-    console.log('📥 Booking request received:', { passengerId, flightId, seatId, ticketTypeId, paymentMethodId });
+app.post('/api/bookings/create', authenticateToken, async (req, res) => {
+    const passengerId = parseInt(req.body.passengerId, 10);
+    const flightId = parseInt(req.body.flightId, 10);
+    const seatId = parseInt(req.body.seatId, 10);
+    const ticketTypeId = parseInt(req.body.ticketTypeId, 10);
+    const paymentMethodId = parseInt(req.body.paymentMethodId, 10);
 
-    if (!passengerId || !flightId || !seatId || !ticketTypeId || !paymentMethodId) {
+    if ([passengerId, flightId, seatId, ticketTypeId, paymentMethodId].some((n) => !Number.isInteger(n))) {
         return res.status(400).json({ message: 'All fields are required' });
     }
 
-    db.beginTransaction((err) => {
-        if (err) {
-            console.error('Transaction error:', err);
-            return res.status(500).json({ message: 'Transaction error' });
+    let conn;
+    try {
+        conn = await pdb.getConnection();
+        await conn.beginTransaction();
+
+        // The passenger must belong to the logged-in user (or the caller is an admin).
+        const [passengerRows] = await conn.query('SELECT Email FROM Passenger WHERE PassengerID = ?', [passengerId]);
+        if (passengerRows.length === 0 ||
+            (!isAdmin(req.user) && !sameEmail(passengerRows[0].Email, req.user.email))) {
+            throw new HttpError(403, 'You can only book for your own passenger profile');
         }
 
-        // Check if seat exists in Flight_Seat table, if not create it
-        const checkOrCreateSeatQuery = `
-            INSERT INTO Flight_Seat (FlightID, SeatID, Is_Booked)
-            SELECT ?, ?, 0
-            WHERE NOT EXISTS (
-                SELECT 1 FROM Flight_Seat WHERE FlightID = ? AND SeatID = ?
-            )
-        `;
+        // The flight must exist and still be open for booking.
+        const [flightRows] = await conn.query(
+            `SELECT f.AircraftID, fs.Status_Name
+             FROM Flight f
+             INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+             WHERE f.FlightID = ?`,
+            [flightId]
+        );
+        if (flightRows.length === 0) throw new HttpError(404, 'Flight not found');
+        if (!BOOKABLE_STATUSES.includes(flightRows[0].Status_Name)) {
+            throw new HttpError(400, `This flight is not open for booking (${flightRows[0].Status_Name})`);
+        }
 
-        db.query(checkOrCreateSeatQuery, [flightId, seatId, flightId, seatId], (err) => {
-            if (err) {
-                console.error('Error creating flight seat:', err);
-                return db.rollback(() => {
-                    res.status(500).json({ message: 'Error checking seat availability' });
-                });
-            }
+        // The seat must be on this flight's aircraft.
+        const [seatRows] = await conn.query(
+            'SELECT Seat_Class FROM Seat WHERE SeatID = ? AND AircraftID = ?',
+            [seatId, flightRows[0].AircraftID]
+        );
+        if (seatRows.length === 0) throw new HttpError(400, 'Seat not found for this flight');
 
-            // Now check if the seat is available
-            const checkSeatQuery = 'SELECT Is_Booked FROM Flight_Seat WHERE FlightID = ? AND SeatID = ?';
-            db.query(checkSeatQuery, [flightId, seatId], (err, seatResults) => {
-                if (err) {
-                    console.error('Error checking seat:', err);
-                    return db.rollback(() => {
-                        res.status(500).json({ message: 'Error checking seat availability' });
-                    });
-                }
+        // Price comes from the database, never from the client.
+        const [ticketRows] = await conn.query('SELECT Type_Name, Base_Fare FROM Ticket_Type WHERE TicketTypeID = ?', [ticketTypeId]);
+        if (ticketRows.length === 0) throw new HttpError(400, 'Invalid ticket type');
+        if (ticketRows[0].Type_Name !== seatRows[0].Seat_Class) {
+            throw new HttpError(400, `Seat is in ${seatRows[0].Seat_Class} class but a ${ticketRows[0].Type_Name} ticket was selected`);
+        }
 
-                if (seatResults.length === 0) {
-                    console.error('❌ Seat not found in Flight_Seat table');
-                    return db.rollback(() => {
-                        res.status(400).json({ message: 'Seat not found for this flight' });
-                    });
-                }
+        const [methodRows] = await conn.query('SELECT 1 FROM Payment_Method WHERE PaymentMethodID = ?', [paymentMethodId]);
+        if (methodRows.length === 0) throw new HttpError(400, 'Invalid payment method');
 
-                if (seatResults[0].Is_Booked === 1) {
-                    console.error('❌ Seat is already booked');
-                    return db.rollback(() => {
-                        res.status(400).json({ message: 'Seat is already booked' });
-                    });
-                }
+        // Make sure the Flight_Seat row exists, then lock it. Any concurrent
+        // booking for the same seat waits here until we commit or roll back.
+        await conn.query('INSERT IGNORE INTO Flight_Seat (FlightID, SeatID, Is_Booked) VALUES (?, ?, 0)', [flightId, seatId]);
+        const [lockRows] = await conn.query(
+            'SELECT Is_Booked FROM Flight_Seat WHERE FlightID = ? AND SeatID = ? FOR UPDATE',
+            [flightId, seatId]
+        );
+        if (lockRows[0].Is_Booked) throw new HttpError(409, 'Seat is already booked');
 
-                // Get price
-                const getPriceQuery = 'SELECT Base_Fare FROM Ticket_Type WHERE TicketTypeID = ?';
-                db.query(getPriceQuery, [ticketTypeId], (err, priceResults) => {
-                    if (err) {
-                        console.error('Price error:', err);
-                        return db.rollback(() => {
-                            res.status(500).json({ message: 'Error fetching price' });
-                        });
-                    }
+        const totalAmount = Math.round((Number(ticketRows[0].Base_Fare) + BOOKING_TAX) * 100) / 100;
 
-                    const totalAmount = priceResults[0].Base_Fare + 25.00; // Adding taxes
+        const [bookingResult] = await conn.query(
+            `INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID)
+             VALUES (?, ?, 'Confirmed', ?, ?)`,
+            [passengerId, flightId, totalAmount, ticketTypeId]
+        );
+        const bookingId = bookingResult.insertId;
 
-                    // Create booking
-                    const createBookingQuery = `
-                        INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID)
-                        VALUES (?, ?, 'Pending', ?, ?)
-                    `;
-                    
-                    db.query(createBookingQuery, [passengerId, flightId, totalAmount, ticketTypeId], (err, bookingResult) => {
-                        if (err) {
-                            console.error('Booking error:', err);
-                            return db.rollback(() => {
-                                res.status(500).json({ message: 'Error creating booking' });
-                            });
-                        }
+        await conn.query('INSERT INTO Booking_Seat (BookingID, SeatID) VALUES (?, ?)', [bookingId, seatId]);
+        await conn.query('UPDATE Flight_Seat SET Is_Booked = 1 WHERE FlightID = ? AND SeatID = ?', [flightId, seatId]);
 
-                        const bookingId = bookingResult.insertId;
-                        console.log('✅ Booking created:', bookingId);
+        // NOTE: demo payment. No payment processor is contacted.
+        const transactionId = `TXN-${Date.now()}-${bookingId}`;
+        await conn.query(
+            `INSERT INTO Payment (BookingID, Amount, PaymentMethodID, TransactionID, Payment_Status)
+             VALUES (?, ?, ?, ?, 'Completed')`,
+            [bookingId, totalAmount, paymentMethodId, transactionId]
+        );
 
-                        // Link seat to booking
-                        const linkSeatQuery = 'INSERT INTO Booking_Seat (BookingID, SeatID) VALUES (?, ?)';
-                        db.query(linkSeatQuery, [bookingId, seatId], (err) => {
-                            if (err) {
-                                console.error('Link seat error:', err);
-                                return db.rollback(() => {
-                                    res.status(500).json({ message: 'Error linking seat' });
-                                });
-                            }
+        await conn.commit();
 
-                            // Update seat status
-                            const updateSeatQuery = 'UPDATE Flight_Seat SET Is_Booked = 1 WHERE FlightID = ? AND SeatID = ?';
-                            db.query(updateSeatQuery, [flightId, seatId], (err) => {
-                                if (err) {
-                                    console.error('Update seat error:', err);
-                                    return db.rollback(() => {
-                                        res.status(500).json({ message: 'Error updating seat' });
-                                    });
-                                }
+        const [details] = await pdb.query(
+            `SELECT
+                b.BookingID, b.Booking_Date, b.Booking_Status, b.Total_Amount,
+                p.Fname, p.Lname, p.Email,
+                f.Flight_Number, f.Flight_Date, f.Departure_Time,
+                orig.IATA_Code AS Origin, dest.IATA_Code AS Destination,
+                s.Seat_Number, tt.Type_Name, pay.TransactionID
+             FROM Booking b
+             INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
+             INNER JOIN Flight f ON b.FlightID = f.FlightID
+             INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             INNER JOIN Booking_Seat bs ON b.BookingID = bs.BookingID
+             INNER JOIN Seat s ON bs.SeatID = s.SeatID
+             INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
+             INNER JOIN Payment pay ON b.BookingID = pay.BookingID
+             WHERE b.BookingID = ?`,
+            [bookingId]
+        );
 
-                                // Create payment
-                                const transactionId = `TXN-${Date.now()}-${bookingId}`;
-                                const createPaymentQuery = `
-                                    INSERT INTO Payment (BookingID, Amount, PaymentMethodID, TransactionID, Payment_Status)
-                                    VALUES (?, ?, ?, ?, 'Completed')
-                                `;
-                                
-                                db.query(createPaymentQuery, [bookingId, totalAmount, paymentMethodId, transactionId], (err) => {
-                                    if (err) {
-                                        console.error('Payment error:', err);
-                                        return db.rollback(() => {
-                                            res.status(500).json({ message: 'Error processing payment' });
-                                        });
-                                    }
+        console.log(`Booking ${bookingId} created for flight ${flightId}`);
 
-                                    // Confirm booking
-                                    const updateBookingQuery = 'UPDATE Booking SET Booking_Status = "Confirmed" WHERE BookingID = ?';
-                                    db.query(updateBookingQuery, [bookingId], (err) => {
-                                        if (err) {
-                                            console.error('Confirm booking error:', err);
-                                            return db.rollback(() => {
-                                                res.status(500).json({ message: 'Error confirming booking' });
-                                            });
-                                        }
-
-                                        // Commit transaction
-                                        db.commit((err) => {
-                                            if (err) {
-                                                console.error('Commit error:', err);
-                                                return db.rollback(() => {
-                                                    res.status(500).json({ message: 'Error committing transaction' });
-                                                });
-                                            }
-
-                                            // Get booking details
-                                            const getBookingQuery = `
-                                                SELECT 
-                                                    b.BookingID,
-                                                    b.Booking_Date,
-                                                    b.Booking_Status,
-                                                    b.Total_Amount,
-                                                    p.Fname, 
-                                                    p.Lname, 
-                                                    p.Email,
-                                                    f.Flight_Number,
-                                                    f.Flight_Date,
-                                                    f.Departure_Time,
-                                                    orig.IATA_Code AS Origin,
-                                                    dest.IATA_Code AS Destination,
-                                                    s.Seat_Number,
-                                                    tt.Type_Name,
-                                                    pay.TransactionID
-                                                FROM Booking b
-                                                INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
-                                                INNER JOIN Flight f ON b.FlightID = f.FlightID
-                                                INNER JOIN Route r ON f.RouteID = r.RouteID
-                                                INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
-                                                INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
-                                                INNER JOIN Booking_Seat bs ON b.BookingID = bs.BookingID
-                                                INNER JOIN Seat s ON bs.SeatID = s.SeatID
-                                                INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
-                                                INNER JOIN Payment pay ON b.BookingID = pay.BookingID
-                                                WHERE b.BookingID = ?
-                                            `;
-
-                                            db.query(getBookingQuery, [bookingId], (err, bookingDetails) => {
-                                                if (err) {
-                                                    console.error('Fetch booking error:', err);
-                                                    return res.status(500).json({ message: 'Booking created but error fetching details' });
-                                                }
-
-                                                console.log('🎉 Booking completed successfully:', bookingDetails[0]);
-
-                                                // Fire-and-forget: email sending never blocks or fails the booking response.
-                                                sendBookingConfirmationEmail({
-                                                    ...bookingDetails[0],
-                                                    Email: req.user.email || bookingDetails[0].Email
-                                                });
-
-                                                res.status(201).json({
-                                                    message: 'Booking created successfully',
-                                                    booking: bookingDetails[0]
-                                                });
-                                            });
-                                        });
-                                    });
-                                });
-                            });
-                        });
-                    });
-                });
-            });
+        // Fire-and-forget: email sending never blocks or fails the booking response.
+        sendBookingConfirmationEmail({
+            ...details[0],
+            Email: req.user.email || details[0].Email
         });
-    });
+
+        res.status(201).json({
+            message: 'Booking created successfully',
+            booking: details[0]
+        });
+    } catch (err) {
+        if (conn) await conn.rollback().catch(() => {});
+        if (err instanceof HttpError) {
+            return res.status(err.status).json({ message: err.message });
+        }
+        console.error('Create booking error:', err);
+        res.status(500).json({ message: 'Error creating booking' });
+    } finally {
+        if (conn) conn.release();
+    }
 });
 
-
-
 // ==================== GET BOOKINGS FOR A PASSENGER (BOOKING HISTORY) ====================
-app.get('/api/bookings/passenger/:passengerId', authenticateToken, (req, res) => {
-    const { passengerId } = req.params;
+app.get('/api/bookings/passenger/:passengerId', authenticateToken, async (req, res) => {
+    const passengerId = parseInt(req.params.passengerId, 10);
+    if (!Number.isInteger(passengerId)) {
+        return res.status(400).json({ message: 'Invalid passenger ID' });
+    }
 
-    const query = `
-        SELECT
-            b.BookingID,
-            b.Booking_Date,
-            b.Booking_Status,
-            b.Total_Amount,
-            f.FlightID,
-            f.Flight_Number,
-            f.Departure_Time,
-            f.Arrival_Time,
-            f.Flight_Date,
-            origin.IATA_Code AS Origin,
-            dest.IATA_Code AS Destination,
-            s.Seat_Number,
-            tt.Type_Name,
-            pay.Payment_Status,
-            pay.TransactionID
-        FROM Booking b
-        INNER JOIN Flight f ON b.FlightID = f.FlightID
-        INNER JOIN Route r ON f.RouteID = r.RouteID
-        INNER JOIN Airport origin ON r.Origin_AirportID = origin.AirportID
-        INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
-        LEFT JOIN Booking_Seat bs ON b.BookingID = bs.BookingID
-        LEFT JOIN Seat s ON bs.SeatID = s.SeatID
-        INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
-        LEFT JOIN Payment pay ON b.BookingID = pay.BookingID
-        WHERE b.PassengerID = ?
-        ORDER BY b.Booking_Date DESC
-    `;
-
-    db.query(query, [passengerId], (err, results) => {
-        if (err) {
-            console.error('Error fetching bookings:', err);
-            return res.status(500).json({ message: 'Error fetching bookings' });
+    try {
+        // Only the passenger's own account (or an admin) may see their bookings.
+        const [owner] = await pdb.query('SELECT Email FROM Passenger WHERE PassengerID = ?', [passengerId]);
+        if (owner.length === 0 || (!isAdmin(req.user) && !sameEmail(owner[0].Email, req.user.email))) {
+            return res.status(403).json({ message: 'Forbidden' });
         }
+
+        const [results] = await pdb.query(
+            `SELECT
+                b.BookingID, b.Booking_Date, b.Booking_Status, b.Total_Amount,
+                f.FlightID, f.Flight_Number, f.Departure_Time, f.Arrival_Time, f.Flight_Date,
+                origin.IATA_Code AS Origin, dest.IATA_Code AS Destination,
+                s.Seat_Number, tt.Type_Name, pay.Payment_Status, pay.TransactionID
+             FROM Booking b
+             INNER JOIN Flight f ON b.FlightID = f.FlightID
+             INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport origin ON r.Origin_AirportID = origin.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             LEFT JOIN Booking_Seat bs ON b.BookingID = bs.BookingID
+             LEFT JOIN Seat s ON bs.SeatID = s.SeatID
+             INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
+             LEFT JOIN Payment pay ON b.BookingID = pay.BookingID
+             WHERE b.PassengerID = ?
+             ORDER BY b.Booking_Date DESC`,
+            [passengerId]
+        );
         res.status(200).json({ bookings: results });
-    });
+    } catch (err) {
+        console.error('Error fetching bookings:', err);
+        res.status(500).json({ message: 'Error fetching bookings' });
+    }
 });
 
 // ==================== CANCEL A BOOKING ====================
 // Marks the booking Cancelled, releases the associated seat(s) back to
-// availability, and marks any related payment as Refunded.
-app.put('/api/bookings/:bookingId/cancel', authenticateToken, (req, res) => {
-    const { bookingId } = req.params;
+// availability, and marks any related payment as Refunded. Only the owner
+// of the booking (or an admin) may cancel it.
+app.put('/api/bookings/:bookingId/cancel', authenticateToken, async (req, res) => {
+    const bookingId = parseInt(req.params.bookingId, 10);
+    if (!Number.isInteger(bookingId)) {
+        return res.status(400).json({ message: 'Invalid booking ID' });
+    }
 
-    db.beginTransaction((err) => {
-        if (err) {
-            console.error('Transaction error:', err);
-            return res.status(500).json({ message: 'Transaction error' });
+    let conn;
+    try {
+        conn = await pdb.getConnection();
+        await conn.beginTransaction();
+
+        // Lock the booking row so two concurrent cancels can't both refund it.
+        const [rows] = await conn.query(
+            `SELECT b.BookingID, b.FlightID, b.Booking_Status, p.Email AS PassengerEmail
+             FROM Booking b
+             INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
+             WHERE b.BookingID = ? FOR UPDATE`,
+            [bookingId]
+        );
+
+        // Same response for "missing" and "not yours" so IDs can't be probed.
+        if (rows.length === 0 || (!isAdmin(req.user) && !sameEmail(rows[0].PassengerEmail, req.user.email))) {
+            throw new HttpError(404, 'Booking not found');
         }
 
-        const getBookingQuery = 'SELECT * FROM Booking WHERE BookingID = ?';
-        db.query(getBookingQuery, [bookingId], (err, bookingResults) => {
-            if (err) {
-                console.error('Error fetching booking:', err);
-                return db.rollback(() => res.status(500).json({ message: 'Error fetching booking' }));
-            }
+        const booking = rows[0];
+        if (booking.Booking_Status === 'Cancelled') {
+            throw new HttpError(400, 'Booking is already cancelled');
+        }
+        if (booking.Booking_Status === 'Completed') {
+            throw new HttpError(400, 'A completed booking cannot be cancelled');
+        }
 
-            if (bookingResults.length === 0) {
-                return db.rollback(() => res.status(404).json({ message: 'Booking not found' }));
-            }
+        await conn.query("UPDATE Booking SET Booking_Status = 'Cancelled' WHERE BookingID = ?", [bookingId]);
 
-            const booking = bookingResults[0];
+        const [seatRows] = await conn.query('SELECT SeatID FROM Booking_Seat WHERE BookingID = ?', [bookingId]);
+        const seatIds = seatRows.map((r) => r.SeatID);
+        if (seatIds.length > 0) {
+            await conn.query(
+                `UPDATE Flight_Seat SET Is_Booked = 0 WHERE FlightID = ? AND SeatID IN (${seatIds.map(() => '?').join(',')})`,
+                [booking.FlightID, ...seatIds]
+            );
+        }
 
-            if (booking.Booking_Status === 'Cancelled') {
-                return db.rollback(() => res.status(400).json({ message: 'Booking is already cancelled' }));
-            }
+        await conn.query("UPDATE Payment SET Payment_Status = 'Refunded' WHERE BookingID = ?", [bookingId]);
 
-            const updateBookingQuery = "UPDATE Booking SET Booking_Status = 'Cancelled' WHERE BookingID = ?";
-            db.query(updateBookingQuery, [bookingId], (err) => {
-                if (err) {
-                    console.error('Error cancelling booking:', err);
-                    return db.rollback(() => res.status(500).json({ message: 'Error cancelling booking' }));
-                }
-
-                const getSeatsQuery = 'SELECT SeatID FROM Booking_Seat WHERE BookingID = ?';
-                db.query(getSeatsQuery, [bookingId], (err, seatRows) => {
-                    if (err) {
-                        console.error('Error fetching booked seats:', err);
-                        return db.rollback(() => res.status(500).json({ message: 'Error fetching booked seats' }));
-                    }
-
-                    const seatIds = seatRows.map(r => r.SeatID);
-
-                    const releaseSeats = (callback) => {
-                        if (seatIds.length === 0) return callback(null);
-                        const releaseSeatsQuery = `
-                            UPDATE Flight_Seat SET Is_Booked = 0
-                            WHERE FlightID = ? AND SeatID IN (${seatIds.map(() => '?').join(',')})
-                        `;
-                        db.query(releaseSeatsQuery, [booking.FlightID, ...seatIds], callback);
-                    };
-
-                    releaseSeats((err) => {
-                        if (err) {
-                            console.error('Error releasing seats:', err);
-                            return db.rollback(() => res.status(500).json({ message: 'Error releasing seats' }));
-                        }
-
-                        const updatePaymentQuery = "UPDATE Payment SET Payment_Status = 'Refunded' WHERE BookingID = ?";
-                        db.query(updatePaymentQuery, [bookingId], (err) => {
-                            if (err) {
-                                console.error('Error updating payment status:', err);
-                                return db.rollback(() => res.status(500).json({ message: 'Error updating payment status' }));
-                            }
-
-                            db.commit((err) => {
-                                if (err) {
-                                    console.error('Commit error:', err);
-                                    return db.rollback(() => res.status(500).json({ message: 'Error committing transaction' }));
-                                }
-                                res.status(200).json({ message: 'Booking cancelled successfully' });
-                            });
-                        });
-                    });
-                });
-            });
-        });
-    });
+        await conn.commit();
+        res.status(200).json({ message: 'Booking cancelled successfully' });
+    } catch (err) {
+        if (conn) await conn.rollback().catch(() => {});
+        if (err instanceof HttpError) {
+            return res.status(err.status).json({ message: err.message });
+        }
+        console.error('Cancel booking error:', err);
+        res.status(500).json({ message: 'Error cancelling booking' });
+    } finally {
+        if (conn) conn.release();
+    }
 });
 
 // ==================== DASHBOARD - STATISTICS ====================
-app.get('/api/dashboard/stats', (req, res) => {
+app.get('/api/dashboard/stats', authenticateToken, (req, res) => {
     const statsQuery = `
         SELECT 
             (SELECT COUNT(*) FROM Flight) AS totalFlights,
@@ -1154,7 +1220,7 @@ app.get('/api/dashboard/stats', (req, res) => {
 
 
 // ==================== DASHBOARD - RECENT FLIGHTS ====================
-app.get('/api/dashboard/recent-flights', (req, res) => {
+app.get('/api/dashboard/recent-flights', authenticateToken, (req, res) => {
     const query = `
         SELECT 
             f.FlightID,
@@ -1252,6 +1318,30 @@ app.get('/api/admin/flights', authenticateToken, requireAdmin, (req, res) => {
     });
 });
 
+// Validates the body of an admin create/update flight request.
+// Returns an error message string, or null if the body is valid.
+function validateFlightBody(b) {
+    const { flightNumber, routeId, aircraftId, departureTime, arrivalTime, flightDate, flightStatusId } = b;
+    if (!flightNumber || !routeId || !aircraftId || !departureTime || !arrivalTime || !flightDate || !flightStatusId) {
+        return 'All flight fields except gate number are required';
+    }
+    if ([routeId, aircraftId, flightStatusId].some((n) => !Number.isInteger(Number(n)))) {
+        return 'Route, aircraft and status must be valid IDs';
+    }
+    if (!/^d{4}-d{2}-d{2}$/.test(String(flightDate)) || Number.isNaN(Date.parse(flightDate))) {
+        return 'Flight date must be in YYYY-MM-DD format';
+    }
+    const dep = new Date(departureTime);
+    const arr = new Date(arrivalTime);
+    if (Number.isNaN(dep.getTime()) || Number.isNaN(arr.getTime())) {
+        return 'Departure and arrival times must be valid date-times';
+    }
+    if (arr <= dep) {
+        return 'Arrival time must be after departure time';
+    }
+    return null;
+}
+
 // ==================== ADMIN: CREATE FLIGHT ====================
 app.post('/api/admin/flights', authenticateToken, requireAdmin, (req, res) => {
     const {
@@ -1259,8 +1349,9 @@ app.post('/api/admin/flights', authenticateToken, requireAdmin, (req, res) => {
         arrivalTime, flightDate, flightStatusId, gateNumber
     } = req.body;
 
-    if (!flightNumber || !routeId || !aircraftId || !departureTime || !arrivalTime || !flightDate || !flightStatusId) {
-        return res.status(400).json({ message: 'All flight fields except gate number are required' });
+    const validationError = validateFlightBody(req.body);
+    if (validationError) {
+        return res.status(400).json({ message: validationError });
     }
 
     const insertQuery = `
@@ -1303,6 +1394,11 @@ app.put('/api/admin/flights/:flightId', authenticateToken, requireAdmin, (req, r
         flightNumber, routeId, aircraftId, departureTime,
         arrivalTime, flightDate, flightStatusId, gateNumber
     } = req.body;
+
+    const validationError = validateFlightBody(req.body);
+    if (validationError) {
+        return res.status(400).json({ message: validationError });
+    }
 
     const updateQuery = `
         UPDATE Flight SET
@@ -1406,6 +1502,28 @@ app.get('/api/admin/users', authenticateToken, requireAdmin, (req, res) => {
         }
         res.status(200).json({ users: results });
     });
+});
+
+// ==================== CONTACT FORM ====================
+app.post('/api/contact', contactLimiter,
+  [
+    body('name').trim().isLength({ min: 2, max: 100 }).withMessage('Name must be between 2 and 100 characters'),
+    body('email').trim().isEmail().withMessage('Please enter a valid email address'),
+    body('subject').trim().isLength({ min: 3, max: 150 }).withMessage('Subject must be between 3 and 150 characters'),
+    body('message').trim().isLength({ min: 10, max: 2000 }).withMessage('Message must be between 10 and 2000 characters')
+  ],
+  async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+    }
+
+    const { name, email, subject, message } = req.body;
+    const sent = await sendContactMessage({ name, email, subject, message });
+    if (!sent) {
+        return res.status(503).json({ message: 'We could not send your message right now. Please try again later.' });
+    }
+    res.status(200).json({ message: 'Thank you! Your message has been sent.' });
 });
 
 // ==================== TEST ENDPOINT ====================

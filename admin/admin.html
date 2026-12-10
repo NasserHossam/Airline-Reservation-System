@@ -234,17 +234,17 @@
 
                 const routeSelect = document.getElementById('routeId');
                 routeSelect.innerHTML = lookups.routes.map(r =>
-                    `<option value="${r.RouteID}">${r.Origin} → ${r.Destination}</option>`
+                    `<option value="${r.RouteID}">${escapeHtml(r.Origin)} → ${escapeHtml(r.Destination)}</option>`
                 ).join('');
 
                 const aircraftSelect = document.getElementById('aircraftId');
                 aircraftSelect.innerHTML = lookups.aircraft.map(a =>
-                    `<option value="${a.AircraftID}">${a.Model} (${a.Registration_Number}) · ${a.Total_Seats} seats</option>`
+                    `<option value="${a.AircraftID}">${escapeHtml(a.Model)} (${escapeHtml(a.Registration_Number)}) · ${a.Total_Seats} seats</option>`
                 ).join('');
 
                 const statusSelect = document.getElementById('flightStatusId');
                 statusSelect.innerHTML = lookups.statuses.map(s =>
-                    `<option value="${s.FlightStatusID}">${s.Status_Name}</option>`
+                    `<option value="${s.FlightStatusID}">${escapeHtml(s.Status_Name)}</option>`
                 ).join('');
             } catch (error) {
                 console.error('Error loading lookups:', error);
@@ -284,12 +284,12 @@
                     const flightDate = new Date(f.Flight_Date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                     return `
                         <tr>
-                            <td><strong>${f.Flight_Number}</strong></td>
-                            <td>${f.Origin} → ${f.Destination}</td>
+                            <td><strong>${escapeHtml(f.Flight_Number)}</strong></td>
+                            <td>${escapeHtml(f.Origin)} → ${escapeHtml(f.Destination)}</td>
                             <td>${flightDate}</td>
                             <td>${depStr}</td>
-                            <td>${f.Aircraft_Model}</td>
-                            <td><span class="status-pill status-${f.Flight_Status.toLowerCase()}">${f.Flight_Status}</span></td>
+                            <td>${escapeHtml(f.Aircraft_Model)}</td>
+                            <td><span class="status-pill status-${escapeHtml(f.Flight_Status.toLowerCase())}">${escapeHtml(f.Flight_Status)}</span></td>
                             <td>${f.Booked_Seats} / ${f.Total_Seats_Tracked}</td>
                             <td class="actions-cell">
                                 <button class="icon-btn" title="Edit" onclick="openEditFlight(${f.FlightID})">✏️</button>
@@ -451,14 +451,14 @@
                     return `
                         <tr>
                             <td>#${b.BookingID}</td>
-                            <td>${b.Fname} ${b.Lname}<br><span class="muted">${b.Email}</span></td>
-                            <td>${b.Flight_Number}</td>
+                            <td>${escapeHtml(b.Fname)} ${escapeHtml(b.Lname)}<br><span class="muted">${escapeHtml(b.Email)}</span></td>
+                            <td>${escapeHtml(b.Flight_Number)}</td>
                             <td>${bookingDate}</td>
-                            <td>${b.Seat_Number || '—'}</td>
-                            <td>${b.Type_Name}</td>
+                            <td>${escapeHtml(b.Seat_Number || '—')}</td>
+                            <td>${escapeHtml(b.Type_Name)}</td>
                             <td>$${Number(b.Total_Amount).toFixed(2)}</td>
-                            <td><span class="status-pill status-${statusClass}">${b.Booking_Status}</span></td>
-                            <td>${b.Payment_Status || '—'}</td>
+                            <td><span class="status-pill status-${escapeHtml(statusClass)}">${escapeHtml(b.Booking_Status)}</span></td>
+                            <td>${escapeHtml(b.Payment_Status || '—')}</td>
                         </tr>
                     `;
                 }).join('');
@@ -481,10 +481,10 @@
                     const lastLogin = u.Last_Login ? new Date(u.Last_Login).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never';
                     return `
                         <tr>
-                            <td>${u.Fname} ${u.Lname}</td>
-                            <td>${u.Email}</td>
-                            <td>${u.Phone || '—'}</td>
-                            <td><span class="status-pill ${u.Role === 'Admin' ? 'status-admin' : 'status-scheduled'}">${u.Role}</span></td>
+                            <td>${escapeHtml(u.Fname)} ${escapeHtml(u.Lname)}</td>
+                            <td>${escapeHtml(u.Email)}</td>
+                            <td>${escapeHtml(u.Phone || '—')}</td>
+                            <td><span class="status-pill ${u.Role === 'Admin' ? 'status-admin' : 'status-scheduled'}">${escapeHtml(u.Role)}</span></td>
                             <td>${lastLogin}</td>
                             <td>${joined}</td>
                         </tr>

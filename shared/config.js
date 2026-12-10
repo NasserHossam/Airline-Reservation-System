@@ -30,3 +30,15 @@ async function authFetch(path, options = {}) {
 
     return fetch(`${API_BASE_URL}${path}`, { ...options, headers });
 }
+
+/**
+ * Escapes a value for safe insertion into HTML (innerHTML templates).
+ * Always wrap server-provided text (names, emails, etc.) in this before
+ * putting it into a template string, so a name like "<img onerror=...>"
+ * is shown as text instead of being executed.
+ */
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+}

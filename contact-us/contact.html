@@ -47,7 +47,9 @@
             <div class="contact-form card">
                 <h2>Send Us a Message</h2>
 
-                <form>
+                <form id="contactForm">
+                    <div id="contactStatus" role="status" style="display:none; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-size:14px;"></div>
+
                     <label for="name">Full Name</label>
                     <input type="text" id="name" placeholder="Your name" required>
 
@@ -60,7 +62,7 @@
                     <label for="message">Message</label>
                     <textarea id="message" placeholder="Write your message here..." required></textarea>
 
-                    <button type="submit" class="submit-btn">Send Message</button>
+                    <button type="submit" class="submit-btn" id="contactSubmit">Send Message</button>
                 </form>
             </div>
 
@@ -93,6 +95,7 @@
 
     </main>
 
+    <script src="../shared/config.js"></script>
     <script>
         // Load user data (same as home)
         const user = JSON.parse(localStorage.getItem('user'));
@@ -106,6 +109,53 @@
                 .toUpperCase();
             document.querySelector('.avatar').textContent = initials;
         }
+
+        // Pre-fill the form for logged-in users
+        if (user?.name) document.getElementById('name').value = user.name;
+        if (user?.email) document.getElementById('email').value = user.email;
+
+        // Contact form submission
+        const contactForm = document.getElementById('contactForm');
+        const statusBox = document.getElementById('contactStatus');
+        const submitBtn = document.getElementById('contactSubmit');
+
+        function showStatus(text, ok) {
+            statusBox.textContent = text;
+            statusBox.style.display = 'block';
+            statusBox.style.background = ok ? '#c6f6d5' : '#fed7d7';
+            statusBox.style.color = ok ? '#22543d' : '#742a2a';
+        }
+
+        contactForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            submitBtn.disabled = true;
+            const originalLabel = submitBtn.textContent;
+            submitBtn.textContent = 'Sending...';
+
+            try {
+                const res = await fetch(`${API_BASE_URL}/contact`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: document.getElementById('name').value,
+                        email: document.getElementById('email').value,
+                        subject: document.getElementById('subject').value,
+                        message: document.getElementById('message').value
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Could not send your message.');
+
+                showStatus(data.message, true);
+                document.getElementById('subject').value = '';
+                document.getElementById('message').value = '';
+            } catch (err) {
+                showStatus(err.message || 'Network error. Please try again.', false);
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = originalLabel;
+            }
+        });
 
         // Logout
         document.querySelector('.logout-btn').addEventListener('click', () => {
