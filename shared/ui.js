@@ -1,0 +1,184 @@
+// shared/ui.js
+//
+// Small UI helpers loaded in <head> on every page (after theme.css):
+//   - dark / light theme (saved in this browser, follows the OS by default)
+//   - toast notifications; window.alert() is replaced by toasts
+//   - a theme toggle button and a mobile menu button injected into the navbar
+//
+// Usage from page code:  toast('Saved', 'success')   // 'success' | 'error' | 'info'
+
+(function () {
+    'use strict';
+
+    var THEME_KEY = 'aerobooker-theme';
+    var PENDING_KEY = 'aerobooker-pending-toasts';
+
+    // ---------- Theme ----------
+    // Pages call localStorage.clear() on login/logout; keep the theme choice.
+    var nativeClear = Storage.prototype.clear;
+    Storage.prototype.clear = function () {
+        if (this === window.localStorage) {
+            var theme = this.getItem(THEME_KEY);
+            nativeClear.call(this);
+            if (theme) this.setItem(THEME_KEY, theme);
+        } else {
+            nativeClear.call(this);
+        }
+    };
+
+    function preferredTheme() {
+        var saved = localStorage.getItem(THEME_KEY);
+        if (saved === 'dark' || saved === 'light') return saved;
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+
+    function applyTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+    }
+
+    // Applied immediately (script is in <head>) so there is no light flash.
+    applyTheme(preferredTheme());
+
+    function toggleTheme() {
+        var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        localStorage.setItem(THEME_KEY, next);
+        applyTheme(next);
+    }
+
+    var ICONS = {
+        moon: '<svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+        sun: '<svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+        menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+        success: '<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
+        error: '<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg>',
+        info: '<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v5.5M12 7.5h.01"/></svg>'
+    };
+
+    function themeToggleButton(extraClass) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'theme-toggle' + (extraClass ? ' ' + extraClass : '');
+        btn.setAttribute('aria-label', 'Switch between light and dark mode');
+        btn.title = 'Light / dark mode';
+        btn.innerHTML = ICONS.moon + ICONS.sun;
+        btn.addEventListener('click', toggleTheme);
+        return btn;
+    }
+
+    // ---------- Toasts ----------
+    var DEFAULT_MS = 5000;
+
+    function toastRoot() {
+        var root = document.getElementById('toast-root');
+        if (!root) {
+            root = document.createElement('div');
+            root.id = 'toast-root';
+            root.setAttribute('aria-live', 'polite');
+            root.setAttribute('role', 'status');
+            document.body.appendChild(root);
+        }
+        return root;
+    }
+
+    function removeToast(el) {
+        if (!el || !el.parentNode) return;
+        el.classList.add('leaving');
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 200);
+    }
+
+    function showToast(message, type, ms) {
+        type = type === 'success' || type === 'error' ? type : 'info';
+        ms = ms || DEFAULT_MS;
+
+        var el = document.createElement('div');
+        el.className = 'toast ' + type;
+        el.innerHTML = ICONS[type] + '<div class="toast-msg"></div><button type="button" class="toast-close" aria-label="Dismiss">&times;</button>';
+        el.querySelector('.toast-msg').textContent = String(message);
+        el.querySelector('.toast-close').addEventListener('click', function () { removeToast(el); });
+
+        toastRoot().appendChild(el);
+        var timer = setTimeout(function () { removeToast(el); }, ms);
+        el.addEventListener('mouseenter', function () { clearTimeout(timer); });
+        el.addEventListener('mouseleave', function () { timer = setTimeout(function () { removeToast(el); }, 2000); });
+        return el;
+    }
+
+    // Toasts that are still showing when the page navigates (e.g. "Account
+    // created" right before a redirect) are shown again on the next page.
+    function rememberToast(message, type, ms) {
+        try {
+            var list = JSON.parse(sessionStorage.getItem(PENDING_KEY) || '[]');
+            list.push({ m: String(message), t: type, until: Date.now() + ms });
+            sessionStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-5)));
+        } catch (e) { /* storage unavailable: skip */ }
+    }
+
+    function replayPendingToasts() {
+        try {
+            var list = JSON.parse(sessionStorage.getItem(PENDING_KEY) || '[]');
+            sessionStorage.removeItem(PENDING_KEY);
+            list.forEach(function (item) {
+                var left = item.until - Date.now();
+                if (left > 800) showToast(item.m, item.t, left);
+            });
+        } catch (e) { /* ignore */ }
+    }
+
+    function guessType(message) {
+        var text = String(message);
+        if (/fail|error|invalid|incorrect|expired|do not match|not match|cannot|can't|could not|couldn't|unable|forbidden|denied|too many|already|wrong|please (enter|select|choose|fill|check|use|log|make)|required|missing|no seat|not available/i.test(text)) return 'error';
+        if (/success|sent|verified|created|updated|changed|saved|confirmed|thank|cancelled|booked|logged in/i.test(text)) return 'success';
+        return 'info';
+    }
+
+    window.toast = function (message, type, ms) {
+        return showToast(message, type, ms);
+    };
+
+    window.nativeAlert = window.alert.bind(window);
+    window.alert = function (message) {
+        var type = guessType(message);
+        showToast(message, type, DEFAULT_MS);
+        rememberToast(message, type, DEFAULT_MS);
+    };
+
+    // ---------- Navbar additions ----------
+    function enhanceNavbar() {
+        var navbar = document.querySelector('.navbar');
+
+        if (!navbar) {
+            // Login / reset pages have no navbar: float the toggle in the corner.
+            document.body.appendChild(themeToggleButton('floating'));
+            return;
+        }
+
+        var right = navbar.querySelector('.nav-right');
+        if (right) right.insertBefore(themeToggleButton(), right.firstChild);
+
+        var container = navbar.querySelector('.nav-container');
+        if (container && navbar.querySelector('.nav-menu')) {
+            var burger = document.createElement('button');
+            burger.type = 'button';
+            burger.className = 'nav-toggle';
+            burger.setAttribute('aria-label', 'Open menu');
+            burger.setAttribute('aria-expanded', 'false');
+            burger.innerHTML = ICONS.menu;
+            burger.addEventListener('click', function () {
+                var open = navbar.classList.toggle('nav-open');
+                burger.setAttribute('aria-expanded', String(open));
+            });
+            container.appendChild(burger);
+        }
+    }
+
+    function init() {
+        enhanceNavbar();
+        replayPendingToasts();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();

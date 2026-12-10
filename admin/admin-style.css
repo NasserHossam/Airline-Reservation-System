@@ -8,13 +8,13 @@
 
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: #f5f7fa;
-    color: #333;
+    background: var(--bg-soft);
+    color: var(--text);
 }
 
 /* Navbar (matches Profile page) */
 .navbar {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
     position: sticky;
     top: 0;
@@ -115,11 +115,11 @@ body {
 
 .admin-container h1 {
     font-size: 28px;
-    color: #2d3748;
+    color: var(--text);
 }
 
 .admin-subtitle {
-    color: #718096;
+    color: var(--muted);
     margin-top: 6px;
     margin-bottom: 28px;
 }
@@ -133,14 +133,14 @@ body {
 }
 
 .stat-card {
-    background: white;
+    background: var(--surface);
     border-radius: 16px;
     padding: 20px 24px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .stat-label {
-    color: #718096;
+    color: var(--muted);
     font-size: 14px;
     margin-bottom: 6px;
 }
@@ -148,14 +148,14 @@ body {
 .stat-number {
     font-size: 28px;
     font-weight: 700;
-    color: #2d3748;
+    color: var(--text);
 }
 
 /* Tabs */
 .admin-tabs {
     display: flex;
     gap: 6px;
-    border-bottom: 2px solid #e2e8f0;
+    border-bottom: 2px solid var(--border);
     margin-bottom: 24px;
 }
 
@@ -165,7 +165,7 @@ body {
     padding: 12px 20px;
     font-size: 15px;
     font-weight: 600;
-    color: #718096;
+    color: var(--muted);
     cursor: pointer;
     border-bottom: 3px solid transparent;
     margin-bottom: -2px;
@@ -173,12 +173,12 @@ body {
 }
 
 .tab-btn:hover {
-    color: #4a5568;
+    color: var(--text-2);
 }
 
 .tab-btn.active {
-    color: #667eea;
-    border-bottom-color: #667eea;
+    color: var(--brand);
+    border-bottom-color: var(--brand);
 }
 
 .tab-panel {
@@ -198,12 +198,12 @@ body {
 
 .panel-header h2 {
     font-size: 20px;
-    color: #2d3748;
+    color: var(--text);
 }
 
 /* Tables */
 .table-wrap {
-    background: white;
+    background: var(--surface);
     border-radius: 16px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
     overflow-x: auto;
@@ -216,24 +216,24 @@ table {
 }
 
 thead {
-    background: #f9fafc;
+    background: var(--bg-soft);
 }
 
 th {
     text-align: left;
     padding: 14px 18px;
     font-size: 13px;
-    color: #718096;
+    color: var(--muted);
     text-transform: uppercase;
     letter-spacing: 0.5px;
     font-weight: 600;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--border);
 }
 
 td {
     padding: 14px 18px;
     font-size: 14px;
-    color: #2d3748;
+    color: var(--text);
     border-bottom: 1px solid #f0f0f0;
 }
 
@@ -242,14 +242,14 @@ tr:last-child td {
 }
 
 .muted {
-    color: #a0aec0;
+    color: var(--faint);
     font-size: 12px;
 }
 
 .empty-row {
     text-align: center;
     padding: 30px;
-    color: #a0aec0;
+    color: var(--faint);
 }
 
 /* Status pills */
@@ -265,7 +265,7 @@ tr:last-child td {
 .status-confirmed, .status-scheduled, .status-completed { background: #c6f6d5; color: #22543d; }
 .status-pending, .status-boarding { background: #feebc8; color: #7b341e; }
 .status-cancelled, .status-delayed { background: #fed7d7; color: #822727; }
-.status-departed { background: #e2e8f0; color: #2d3748; }
+.status-departed { background: var(--border); color: var(--text); }
 .status-admin { background: #e9d8fd; color: #553c9a; }
 
 /* Action buttons */
@@ -275,7 +275,7 @@ tr:last-child td {
 }
 
 .icon-btn {
-    background: #f5f7fa;
+    background: var(--bg-soft);
     border: none;
     width: 32px;
     height: 32px;
@@ -286,7 +286,7 @@ tr:last-child td {
 }
 
 .icon-btn:hover {
-    background: #e2e8f0;
+    background: var(--border);
 }
 
 .icon-btn.danger:hover {
@@ -304,23 +304,23 @@ tr:last-child td {
 }
 
 .btn-primary {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     color: white;
 }
 
 .btn-primary:hover {
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+    box-shadow: 0 4px 12px rgb(var(--brand-rgb) / 0.4);
 }
 
 .btn-secondary {
-    background: white;
-    color: #4a5568;
-    border: 2px solid #e2e8f0;
+    background: var(--surface);
+    color: var(--text-2);
+    border: 2px solid var(--border);
 }
 
 .btn-secondary:hover {
-    background: #f5f7fa;
+    background: var(--bg-soft);
 }
 
 /* Modal */
@@ -340,7 +340,7 @@ tr:last-child td {
 }
 
 .modal {
-    background: white;
+    background: var(--surface);
     border-radius: 16px;
     width: 100%;
     max-width: 520px;
@@ -358,7 +358,7 @@ tr:last-child td {
 
 .modal-header h3 {
     font-size: 18px;
-    color: #2d3748;
+    color: var(--text);
 }
 
 .modal-close {
@@ -367,7 +367,7 @@ tr:last-child td {
     font-size: 24px;
     line-height: 1;
     cursor: pointer;
-    color: #a0aec0;
+    color: var(--faint);
 }
 
 .form-row {
@@ -384,7 +384,7 @@ tr:last-child td {
     display: block;
     font-size: 13px;
     font-weight: 600;
-    color: #4a5568;
+    color: var(--text-2);
     margin-bottom: 6px;
 }
 
@@ -392,7 +392,7 @@ tr:last-child td {
 .form-row select {
     width: 100%;
     padding: 10px 12px;
-    border: 2px solid #e2e8f0;
+    border: 2px solid var(--border);
     border-radius: 8px;
     font-size: 14px;
     font-family: inherit;
@@ -401,7 +401,7 @@ tr:last-child td {
 .form-row input:focus,
 .form-row select:focus {
     outline: none;
-    border-color: #667eea;
+    border-color: var(--brand);
 }
 
 .modal-actions {

@@ -6,7 +6,7 @@
 
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     min-height: 100vh;
     padding: 20px;
 }
@@ -49,7 +49,7 @@ body {
 
 /* FLIGHT INFO CARD */
 .flight-info-card {
-    background: white;
+    background: var(--surface);
     padding: 25px;
     border-radius: 15px;
     margin-bottom: 30px;
@@ -61,7 +61,7 @@ body {
 }
 
 .flight-route h2 {
-    color: #667eea;
+    color: var(--brand);
     margin-bottom: 10px;
 }
 
@@ -71,11 +71,11 @@ body {
     gap: 15px;
     font-size: 1.5rem;
     font-weight: bold;
-    color: #333;
+    color: var(--text);
 }
 
 .arrow {
-    color: #667eea;
+    color: var(--brand);
 }
 
 .flight-details {
@@ -92,12 +92,12 @@ body {
 
 .detail-item .label {
     font-size: 0.9rem;
-    color: #666;
+    color: var(--text-2);
 }
 
 .detail-item span:not(.label) {
     font-weight: bold;
-    color: #333;
+    color: var(--text);
 }
 
 /* MAIN CONTENT */
@@ -109,7 +109,7 @@ body {
 
 /* SEAT MAP CONTAINER */
 .seat-map-container {
-    background: white;
+    background: var(--surface);
     padding: 30px;
     border-radius: 15px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
@@ -118,7 +118,7 @@ body {
 }
 
 .seat-map-container h3 {
-    color: #667eea;
+    color: var(--brand);
     margin-bottom: 20px;
     font-size: 1.5rem;
 }
@@ -128,17 +128,17 @@ body {
 }
 
 .seat-map-container::-webkit-scrollbar-track {
-    background: #f1f1f1;
+    background: var(--bg-soft);
     border-radius: 10px;
 }
 
 .seat-map-container::-webkit-scrollbar-thumb {
-    background: #667eea;
+    background: var(--brand);
     border-radius: 10px;
 }
 
 .seat-map-container::-webkit-scrollbar-thumb:hover {
-    background: #764ba2;
+    background: var(--brand-2);
 }
 
 /* SEAT LEGEND */
@@ -147,7 +147,7 @@ body {
     gap: 30px;
     margin-bottom: 30px;
     padding: 15px;
-    background: #f8f9fa;
+    background: var(--bg-soft);
     border-radius: 10px;
 }
 
@@ -161,7 +161,7 @@ body {
     width: 35px;
     height: 35px;
     border-radius: 8px 8px 2px 2px;
-    border: 2px solid #ddd;
+    border: 2px solid var(--border);
 }
 
 .seat-icon.available {
@@ -170,26 +170,26 @@ body {
 }
 
 .seat-icon.selected {
-    background: linear-gradient(135deg, #9c27b0 0%, #7b1fa2 100%);
-    border-color: #7b1fa2;
+    background: linear-gradient(135deg, var(--brand-2) 0%, var(--brand-2) 100%);
+    border-color: var(--brand-2);
     animation: pulse 1.5s infinite;
 }
 
 .seat-icon.booked {
-    background: #e0e0e0;
+    background: var(--border);
     border-color: #bdbdbd;
 }
 
 .seat-icon.empty {
-    background: #f5f5f5;
-    border: 2px dashed #ccc;
+    background: var(--bg-soft);
+    border: 2px dashed var(--border);
 }
 
 /* LOADING MESSAGE */
 .loading-message {
     text-align: center;
     padding: 40px;
-    color: #666;
+    color: var(--text-2);
     font-size: 1.1rem;
 }
 
@@ -198,7 +198,7 @@ body {
     max-width: 700px;
     margin: 0 auto;
     padding: 30px 20px;
-    background: linear-gradient(180deg, #f5f5f5 0%, #e0e0e0 100%);
+    background: linear-gradient(180deg, var(--bg-soft) 0%, var(--border) 100%);
     border-radius: 50px;
     box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.1);
 }
@@ -215,7 +215,7 @@ body {
 .cockpit-front {
     width: 150px;
     height: 80px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     border-radius: 50% 50% 0 0;
     box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
 }
@@ -228,7 +228,7 @@ body {
 .section-label {
     text-align: center;
     font-weight: bold;
-    color: #667eea;
+    color: var(--brand);
     margin-bottom: 15px;
     font-size: 1.1rem;
 }
@@ -250,7 +250,7 @@ body {
     width: 35px;
     text-align: center;
     font-weight: bold;
-    color: #666;
+    color: var(--text-2);
     font-size: 0.9rem;
 }
 
@@ -270,7 +270,7 @@ body {
     width: 45px;
     height: 45px;
     border-radius: 8px 8px 2px 2px;
-    border: 2px solid #ddd;
+    border: 2px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -292,16 +292,16 @@ body {
 }
 
 .seat.selected {
-    background: linear-gradient(135deg, #9c27b0 0%, #7b1fa2 100%);
-    border-color: #7b1fa2;
+    background: linear-gradient(135deg, var(--brand-2) 0%, var(--brand-2) 100%);
+    border-color: var(--brand-2);
     color: white;
     animation: pulse 1.5s infinite;
 }
 
 .seat.booked {
-    background: #e0e0e0;
+    background: var(--border);
     border-color: #bdbdbd;
-    color: #999;
+    color: var(--muted);
     cursor: not-allowed;
 }
 
@@ -325,14 +325,14 @@ body {
 .tail-section {
     width: 100px;
     height: 60px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     border-radius: 0 0 50% 50%;
     box-shadow: 0 -5px 15px rgba(0, 0, 0, 0.2);
 }
 
 /* BOOKING SUMMARY */
 .booking-summary {
-    background: white;
+    background: var(--surface);
     padding: 25px;
     border-radius: 15px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
@@ -342,7 +342,7 @@ body {
 }
 
 .booking-summary h3 {
-    color: #667eea;
+    color: var(--brand);
     margin-bottom: 20px;
     font-size: 1.5rem;
 }
@@ -350,7 +350,7 @@ body {
 .summary-section {
     margin-bottom: 25px;
     padding-bottom: 20px;
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid var(--border);
 }
 
 .summary-section:last-of-type {
@@ -358,14 +358,14 @@ body {
 }
 
 .summary-section h4 {
-    color: #333;
+    color: var(--text);
     margin-bottom: 15px;
     font-size: 1.1rem;
 }
 
 .summary-section p {
     margin-bottom: 8px;
-    color: #666;
+    color: var(--text-2);
     font-size: 0.95rem;
 }
 
@@ -373,7 +373,7 @@ body {
 .selected-seat-display {
     text-align: center;
     padding: 20px;
-    background: #f8f9fa;
+    background: var(--bg-soft);
     border-radius: 10px;
 }
 
@@ -389,12 +389,12 @@ body {
 }
 
 .no-seat-text {
-    color: #999;
+    color: var(--muted);
     font-style: italic;
 }
 
 .seat-class {
-    color: #667eea;
+    color: var(--brand);
     font-weight: bold;
 }
 
@@ -404,23 +404,23 @@ body {
     justify-content: space-between;
     margin-bottom: 10px;
     padding: 8px 0;
-    color: #666;
+    color: var(--text-2);
 }
 
 .price-row.total {
-    border-top: 2px solid #667eea;
+    border-top: 2px solid var(--brand);
     padding-top: 15px;
     margin-top: 15px;
     font-weight: bold;
     font-size: 1.2rem;
-    color: #667eea;
+    color: var(--brand);
 }
 
 /* CONFIRM BUTTON */
 .confirm-btn {
     width: 100%;
     padding: 15px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     color: white;
     border: none;
     border-radius: 10px;
@@ -433,7 +433,7 @@ body {
 
 .confirm-btn:hover:not(:disabled) {
     transform: translateY(-2px);
-    box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
+    box-shadow: 0 10px 25px rgb(var(--brand-rgb) / 0.4);
 }
 
 .confirm-btn:active:not(:disabled) {
@@ -441,7 +441,7 @@ body {
 }
 
 .confirm-btn:disabled {
-    background: #ccc;
+    background: var(--border);
     cursor: not-allowed;
     opacity: 0.6;
 }

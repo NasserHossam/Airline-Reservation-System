@@ -6,7 +6,7 @@
 
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     min-height: 100vh;
     padding: 20px;
 }
@@ -54,7 +54,7 @@ body {
    SUCCESS MESSAGE
    ============================================ */
 .success-message {
-    background: white;
+    background: var(--surface);
     padding: 40px;
     border-radius: 15px;
     text-align: center;
@@ -84,7 +84,7 @@ body {
 }
 
 .success-message p {
-    color: #666;
+    color: var(--text-2);
     font-size: 1.1rem;
 }
 
@@ -100,7 +100,7 @@ body {
 
 .boarding-pass {
     display: flex;
-    background: white;
+    background: var(--surface);
     border-radius: 20px;
     overflow: hidden;
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
@@ -212,7 +212,7 @@ body {
 .arrow-line {
     width: 100%;
     height: 2px;
-    background: white;
+    background: var(--surface);
     position: relative;
 }
 
@@ -279,7 +279,7 @@ body {
     display: flex;
     justify-content: center;
     padding: 15px;
-    background: white;
+    background: var(--surface);
     border-radius: 10px;
 }
 
@@ -294,7 +294,7 @@ body {
    ============================================ */
 .perforation {
     width: 40px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     position: relative;
     display: flex;
     flex-direction: column;
@@ -306,7 +306,7 @@ body {
 .circle {
     width: 30px;
     height: 30px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     border-radius: 50%;
     position: relative;
 }
@@ -318,7 +318,7 @@ body {
     left: 0;
     right: 0;
     height: 15px;
-    background: white;
+    background: var(--surface);
     border-radius: 0 0 15px 15px;
 }
 
@@ -329,7 +329,7 @@ body {
     left: 0;
     right: 0;
     height: 15px;
-    background: white;
+    background: var(--surface);
     border-radius: 15px 15px 0 0;
 }
 
@@ -346,8 +346,8 @@ body {
 .pass-right {
     flex: 1;
     padding: 30px 20px;
-    background: white;
-    color: #333;
+    background: var(--surface);
+    color: var(--text);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -384,13 +384,13 @@ body {
 
 .stub-arrow {
     font-size: 1.5rem;
-    color: #999;
+    color: var(--muted);
 }
 
 .stub-cities {
     text-align: center;
     font-size: 0.8rem;
-    color: #666;
+    color: var(--text-2);
 }
 
 .stub-details {
@@ -406,7 +406,7 @@ body {
 
 .stub-label {
     font-size: 0.7rem;
-    color: #999;
+    color: var(--muted);
     letter-spacing: 1px;
     margin-bottom: 5px;
 }
@@ -414,14 +414,14 @@ body {
 .stub-value {
     font-size: 1.1rem;
     font-weight: bold;
-    color: #333;
+    color: var(--text);
 }
 
 .stub-barcode {
     display: flex;
     justify-content: center;
     padding: 10px;
-    background: #f5f5f5;
+    background: var(--bg-soft);
     border-radius: 5px;
 }
 
@@ -458,14 +458,14 @@ body {
 }
 
 .btn-primary {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
     color: white;
 }
 
 .btn-secondary {
-    background: white;
-    color: #667eea;
-    border: 2px solid #667eea;
+    background: var(--surface);
+    color: var(--brand);
+    border: 2px solid var(--brand);
 }
 
 .btn-success {
@@ -480,7 +480,7 @@ body {
 }
 
 .btn-secondary:hover {
-    background: #f8f9fa;
+    background: var(--bg-soft);
 }
 
 /* ============================================
@@ -493,7 +493,7 @@ body {
 }
 
 .info-card {
-    background: white;
+    background: var(--surface);
     padding: 25px;
     border-radius: 15px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
@@ -505,7 +505,7 @@ body {
 }
 
 .info-card h3 {
-    color: #667eea;
+    color: var(--brand);
     margin-bottom: 15px;
     font-size: 1.3rem;
 }
@@ -516,7 +516,7 @@ body {
 
 .info-card li {
     padding: 8px 0;
-    color: #666;
+    color: var(--text-2);
     display: flex;
     align-items: flex-start;
     gap: 10px;
@@ -577,7 +577,7 @@ body {
    ============================================ */
 @media print {
     body {
-        background: white;
+        background: var(--surface);
         padding: 0;
     }
 
@@ -588,7 +588,7 @@ body {
 
     .boarding-pass {
         box-shadow: none;
-        border: 2px solid #ddd;
+        border: 2px solid var(--border);
     }
 
     .action-buttons,

@@ -1,0 +1,336 @@
+/* shared/theme.css
+ *
+ * One design system for every page. Each page still has its own stylesheet for
+ * its layout; this file is loaded AFTER it and provides:
+ *   - the colour / type / radius tokens (light + dark) the page styles use
+ *   - shared components: toasts, booking stepper, skeleton loaders, theme toggle
+ *   - the mobile navigation
+ *
+ * To re-skin the whole site, change the tokens in :root and [data-theme="dark"].
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+    /* Brand: blue to deep navy, with a warm orange accent for highlights */
+    --brand: #2563eb;
+    --brand-2: #1e3a8a;
+    --brand-rgb: 37 99 235;
+    --brand-2-rgb: 30 58 138;
+    --accent: #f97316;
+
+    /* Surfaces and text */
+    --bg-soft: #f3f6fc;
+    --surface: #ffffff;
+    --text: #0f172a;
+    --text-2: #334155;
+    --muted: #64748b;
+    --faint: #94a3b8;
+    --border: #e2e8f0;
+
+    /* Shape and depth */
+    --radius: 14px;
+    --radius-sm: 10px;
+    --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08);
+    --shadow-md: 0 8px 24px rgb(15 23 42 / 0.08);
+    --shadow-lg: 0 18px 40px rgb(15 23 42 / 0.14);
+
+    --font: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color-scheme: light;
+}
+
+[data-theme='dark'] {
+    --brand: #4f83f5;
+    --brand-2: #1e3a8a;
+    --brand-rgb: 79 131 245;
+    --brand-2-rgb: 30 58 138;
+    --accent: #fb923c;
+
+    --bg-soft: #0b1220;
+    --surface: #131c31;
+    --text: #e8eefc;
+    --text-2: #c3cee6;
+    --muted: #93a3c1;
+    --faint: #6b7c9e;
+    --border: #24324f;
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 8px 24px rgb(0 0 0 / 0.35);
+    --shadow-lg: 0 18px 40px rgb(0 0 0 / 0.5);
+    color-scheme: dark;
+}
+
+/* ---------- Base ---------- */
+body {
+    font-family: var(--font);
+    background: var(--bg-soft);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 { letter-spacing: -0.01em; }
+
+input, select, textarea, button { font-family: inherit; }
+input, select, textarea { color: var(--text); }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+
+[data-theme='dark'] input,
+[data-theme='dark'] select,
+[data-theme='dark'] textarea {
+    background: var(--bg-soft);
+    border-color: var(--border);
+    color: var(--text);
+}
+[data-theme='dark'] option { background: var(--surface); color: var(--text); }
+
+:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+}
+
+::selection { background: rgb(var(--brand-rgb) / 0.25); }
+
+/* Buttons respond to press everywhere */
+button:not(:disabled), .btn, a.btn { transition: transform 0.15s ease, box-shadow 0.2s ease, background-color 0.2s ease, opacity 0.2s ease; }
+button:not(:disabled):active, .btn:active { transform: scale(0.98); }
+button:disabled { cursor: not-allowed; opacity: 0.65; }
+
+/* The page itself enters once on load */
+@keyframes page-enter {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+}
+.main-content, .contact-container, .booking-container, .profile-container,
+.admin-container, .ticket-container, .container > .form-container:not(.hidden) {
+    animation: page-enter 0.35s ease-out both;
+}
+
+/* ---------- Navigation ---------- */
+.navbar { box-shadow: 0 1px 0 rgb(255 255 255 / 0.08), 0 8px 24px rgb(15 23 42 / 0.18); }
+.logo { letter-spacing: -0.02em; white-space: nowrap; }
+.nav-menu a, .user-info span, .logout-btn { white-space: nowrap; }
+
+@media (max-width: 1100px) {
+    .navbar .nav-container { padding: 0 18px; }
+    .navbar .nav-menu { gap: 6px; }
+    .navbar .nav-menu a { padding: 8px 12px; }
+}
+
+.theme-toggle {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid rgb(255 255 255 / 0.35);
+    background: rgb(255 255 255 / 0.12);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: none;
+}
+.theme-toggle:hover { background: rgb(255 255 255 / 0.22); }
+.theme-toggle svg { width: 18px; height: 18px; }
+.theme-toggle .icon-sun { display: none; }
+[data-theme='dark'] .theme-toggle .icon-sun { display: block; }
+[data-theme='dark'] .theme-toggle .icon-moon { display: none; }
+
+/* Floating variant for pages without a navbar (login, forgot/reset/verify) */
+.theme-toggle.floating {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 2000;
+    background: rgb(15 23 42 / 0.55);
+    backdrop-filter: blur(6px);
+}
+
+.nav-toggle {
+    display: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid rgb(255 255 255 / 0.35);
+    background: rgb(255 255 255 / 0.12);
+    color: #fff;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+}
+.nav-toggle svg { width: 20px; height: 20px; }
+
+@media (max-width: 860px) {
+    .navbar .nav-container { padding: 0 16px; height: 64px; position: relative; gap: 10px; }
+    .nav-toggle { display: inline-flex; order: 3; }
+    .navbar .nav-right { margin-left: auto; gap: 10px; }
+    .navbar .user-info span { display: none; }
+    .navbar .logout-btn { padding: 8px 14px; font-size: 14px; }
+
+    .navbar .nav-menu {
+        display: none;
+        position: absolute;
+        top: 64px;
+        left: 0;
+        right: 0;
+        flex-direction: column;
+        gap: 4px;
+        padding: 12px 16px 16px;
+        background: var(--brand-2);
+        box-shadow: 0 16px 24px rgb(15 23 42 / 0.25);
+    }
+    .navbar.nav-open .nav-menu { display: flex; }
+    .navbar .nav-menu a { display: block; padding: 12px 14px; }
+}
+
+/* ---------- Toasts (replace alert()) ---------- */
+#toast-root {
+    position: fixed;
+    top: 84px; /* sits below the 70px navbar */
+    right: 18px;
+    z-index: 5000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(380px, calc(100vw - 36px));
+    pointer-events: none;
+}
+
+.toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 14px 14px 16px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--brand);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-lg);
+    font-size: 14px;
+    line-height: 1.45;
+    animation: toast-in 0.25s ease-out both;
+}
+.toast.success { border-left-color: #10b981; }
+.toast.error   { border-left-color: #ef4444; }
+.toast.leaving { animation: toast-out 0.2s ease-in both; }
+.toast .toast-icon { flex: none; width: 20px; height: 20px; margin-top: 1px; }
+.toast.success .toast-icon { color: #10b981; }
+.toast.error .toast-icon   { color: #ef4444; }
+.toast.info .toast-icon    { color: var(--brand); }
+.toast .toast-msg { flex: 1; white-space: pre-line; overflow-wrap: anywhere; }
+.toast .toast-close {
+    flex: none;
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 18px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 6px;
+}
+.toast .toast-close:hover { color: var(--text); background: var(--bg-soft); }
+
+@keyframes toast-in  { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { to { opacity: 0; transform: translateX(16px); } }
+
+@media (max-width: 600px) {
+    #toast-root { top: auto; bottom: 16px; right: 16px; left: 16px; width: auto; }
+}
+
+/* ---------- Booking progress stepper ---------- */
+.stepper {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+.stepper ol {
+    list-style: none;
+    margin: 0 auto;
+    padding: 14px 24px;
+    max-width: 960px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.stepper li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.stepper li:not(:last-child) { flex: 1; }
+.stepper li:not(:last-child)::after {
+    content: '';
+    flex: 1;
+    height: 2px;
+    min-width: 14px;
+    background: var(--border);
+    border-radius: 2px;
+}
+.stepper .step-dot {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    background: var(--bg-soft);
+    border: 2px solid var(--border);
+    color: var(--muted);
+}
+.stepper li.done { color: var(--text-2); }
+.stepper li.done .step-dot { background: var(--brand); border-color: var(--brand); color: #fff; }
+.stepper li.done::after { background: var(--brand); }
+.stepper li.current { color: var(--text); }
+.stepper li.current .step-dot {
+    background: var(--surface);
+    border-color: var(--brand);
+    color: var(--brand);
+    box-shadow: 0 0 0 4px rgb(var(--brand-rgb) / 0.15);
+}
+@media (max-width: 720px) {
+    .stepper ol { padding: 12px 16px; gap: 6px; }
+    /* On phones only the current step keeps its name */
+    .stepper li:not(.current) .step-label { display: none; }
+    .stepper li.current .step-label { font-size: 13px; }
+}
+
+/* ---------- Skeleton loaders ---------- */
+.skeleton {
+    background: linear-gradient(90deg, var(--bg-soft) 25%, var(--border) 50%, var(--bg-soft) 75%);
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.3s ease-in-out infinite;
+    border-radius: 8px;
+    color: transparent !important;
+    user-select: none;
+}
+.skeleton-line { height: 14px; margin: 10px 0; }
+.skeleton-line.short { width: 40%; }
+.skeleton-line.medium { width: 65%; }
+.skeleton-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    margin-bottom: 16px;
+}
+.skeleton-row { display: flex; gap: 16px; align-items: center; }
+.skeleton-block { height: 44px; flex: 1; }
+@keyframes skeleton-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* ---------- Reduced motion: everything rests, nothing stays hidden ---------- */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+    }
+    .skeleton { animation: none; }
+}
