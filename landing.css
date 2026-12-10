@@ -255,3 +255,12 @@ a.route-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); 
     .section-inner { padding: 0 20px; }
     .cta-btn { width: 100%; text-align: center; }
 }
+
+/* Route card picture: origin on the left, destination on the right, a flight path between */
+.route-photo { display: flex; }
+.route-photo .half { flex: 1; background-size: cover; background-position: center; }
+.route-photo .half.to { border-left: 2px solid rgb(255 255 255 / 0.85); }
+.route-photo .route-arc { position: absolute; inset: 14px 0 40px; width: 100%; height: calc(100% - 54px); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5)); }
+.route-photo .route-plane { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.6)); display: flex; }
+.nav-login { color: inherit; font-weight: 600; font-size: 14px; margin-right: 14px; text-decoration: none; opacity: 0.85; }
+.nav-login:hover { opacity: 1; text-decoration: underline; }
