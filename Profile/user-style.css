@@ -544,3 +544,7 @@ input:checked + .slider:before {
     text-decoration: none;
 }
 .btn-pass:hover { background: var(--brand); color: #fff; }
+
+/* Arriving from the "My Bookings" nav link */
+#bookings { scroll-margin-top: 90px; }
+#bookings:target { box-shadow: 0 0 0 3px var(--brand), var(--shadow-sm, 0 2px 8px rgb(0 0 0 / 0.12)); }
