@@ -67,6 +67,7 @@
                 <button class="tab-btn active" data-tab="flights">Flights</button>
                 <button class="tab-btn" data-tab="bookings">Bookings</button>
                 <button class="tab-btn" data-tab="users">Users</button>
+                <button class="tab-btn" data-tab="promos">Promo codes</button>
             </div>
 
             <!-- Flights Tab -->
@@ -119,6 +120,25 @@
                         <tbody id="bookingsTableBody">
                             <tr><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td></tr><tr><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td></tr><tr><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td></tr><tr><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td><td><div class="skeleton skeleton-line"></div></td></tr>
                         </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Promo codes Tab -->
+            <section id="tab-promos" class="tab-panel">
+                <div class="panel-header"><h2>Promo codes</h2></div>
+                <form id="promoForm" class="promo-form">
+                    <input type="text" id="promoCode" placeholder="CODE" maxlength="30" required aria-label="Code">
+                    <input type="number" id="promoPercent" placeholder="% off" min="1" max="30" required aria-label="Percent off">
+                    <input type="date" id="promoExpires" aria-label="Expires on">
+                    <input type="number" id="promoMax" placeholder="Max uses" min="1" aria-label="Maximum uses">
+                    <button class="btn btn-primary" type="submit">Create</button>
+                </form>
+                <p class="hint">Up to 30% off the fare. Leave the date or the limit empty for no expiry or no limit. Combined with a member discount the total is capped at 30%.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Code</th><th>Off</th><th>Expires</th><th>Used</th><th>Status</th><th>Actions</th></tr></thead>
+                        <tbody id="promosTableBody"></tbody>
                     </table>
                 </div>
             </section>
@@ -258,6 +278,57 @@
                 document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
             });
         });
+
+        // ==================== PROMO CODES ====================
+        async function loadPromos() {
+            const body = document.getElementById('promosTableBody');
+            try {
+                const res = await fetch(`${API_BASE_URL}/admin/promos`, { headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message);
+                body.innerHTML = data.promos.length ? data.promos.map(p => {
+                    const expired = p.Expires_At && p.Expires_At < new Date().toISOString().slice(0, 10);
+                    const usedUp = p.Max_Uses != null && p.Used_Count >= p.Max_Uses;
+                    const state = !p.Active ? 'Off' : expired ? 'Expired' : usedUp ? 'Used up' : 'Active';
+                    return `<tr>
+                        <td><strong>${escapeHtml(p.Code)}</strong></td><td>${p.Percent_Off}%</td>
+                        <td>${p.Expires_At ? escapeHtml(p.Expires_At) : 'Never'}</td>
+                        <td>${p.Used_Count}${p.Max_Uses != null ? ' / ' + p.Max_Uses : ''}</td>
+                        <td><span class="status-pill status-${state === 'Active' ? 'scheduled' : 'cancelled'}">${state}</span></td>
+                        <td class="actions-cell">
+                            <button class="icon-btn" title="Turn on or off" onclick="togglePromo(${p.PromoID})">⏻</button>
+                            <button class="icon-btn danger" title="Delete" onclick="deletePromo(${p.PromoID}, '${escapeHtml(p.Code)}')">🗑️</button>
+                        </td></tr>`;
+                }).join('') : '<tr><td colspan="6" class="empty-row">No promo codes yet.</td></tr>';
+            } catch (err) {
+                body.innerHTML = '<tr><td colspan="6" class="empty-row">Could not load promo codes.</td></tr>';
+            }
+        }
+        document.getElementById('promoForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                const res = await fetch(`${API_BASE_URL}/admin/promos`, {
+                    method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({
+                        code: document.getElementById('promoCode').value, percentOff: document.getElementById('promoPercent').value,
+                        expiresAt: document.getElementById('promoExpires').value, maxUses: document.getElementById('promoMax').value
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message);
+                toast(data.message, 'success'); e.target.reset(); loadPromos();
+            } catch (err) { toast(err.message, 'error'); }
+        });
+        async function togglePromo(id) {
+            await fetch(`${API_BASE_URL}/admin/promos/${id}/toggle`, { method: 'PUT', headers: authHeaders() });
+            loadPromos();
+        }
+        async function deletePromo(id, code) {
+            if (!await confirmDialog(`Code ${code} will be removed. Bookings that used it keep their discount.`, { title: 'Delete promo code?', confirmText: 'Delete', danger: true })) return;
+            await fetch(`${API_BASE_URL}/admin/promos/${id}`, { method: 'DELETE', headers: authHeaders() });
+            loadPromos();
+        }
+        loadPromos();
 
         // ==================== LOOKUPS (for the flight form dropdowns) ====================
         let lookups = { routes: [], aircraft: [], statuses: [] };

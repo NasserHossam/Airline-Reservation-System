@@ -13,6 +13,8 @@ const crypto = require('crypto');
 const dns = require('dns').promises;
 const { buildBoardingPassPdf, ticketQrDataUrl } = require('./boardingPass');
 const { ensureSchema } = require('./schema');
+const { registerPerkRoutes } = require('./perks');
+const { loyaltyFor, checkPromo, redeemPromo, MAX_TOTAL_DISCOUNT } = require('./loyalty');
 const { registerFeatureRoutes, checkInWindow } = require('./features');
 const { BAGGAGE, MEALS, includedBaggage, priceExtras } = require('./extras');
 const { sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured } = require('./mailer');
@@ -1081,12 +1083,14 @@ async function bookOneTicket(conn, user, item, paymentMethodId, orderRef, index)
     );
     if (lockRows[0].Is_Booked) throw new HttpError(409, `Seat ${seatRows[0].Seat_Number} was just taken by someone else. Please pick another seat.`);
 
-    const totalAmount = Math.round((Number(ticketRows[0].Base_Fare) + BOOKING_TAX + extras.amount) * 100) / 100;
+    const fare = Number(ticketRows[0].Base_Fare);
+    const discount = Math.round(fare * (item.discountPct || 0)) / 100;
+    const totalAmount = Math.round((fare - discount + BOOKING_TAX + extras.amount) * 100) / 100;
 
     const [bookingResult] = await conn.query(
-        `INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID, Baggage_Kg, Meal, Extras_Amount)
-         VALUES (?, ?, 'Confirmed', ?, ?, ?, ?, ?)`,
-        [passengerId, flightId, totalAmount, ticketTypeId, extras.baggageKg, extras.meal, extras.amount]
+        `INSERT INTO Booking (PassengerID, FlightID, Booking_Status, Total_Amount, TicketTypeID, Baggage_Kg, Meal, Extras_Amount, Discount_Amount, Promo_Code)
+         VALUES (?, ?, 'Confirmed', ?, ?, ?, ?, ?, ?, ?)`,
+        [passengerId, flightId, totalAmount, ticketTypeId, extras.baggageKg, extras.meal, extras.amount, discount, item.promoCode || null]
     );
     const bookingId = bookingResult.insertId;
 
@@ -1102,7 +1106,7 @@ async function bookOneTicket(conn, user, item, paymentMethodId, orderRef, index)
     return bookingId;
 }
 
-async function createOrder(req, rawItems, rawPaymentMethodId) {
+async function createOrder(req, rawItems, rawPaymentMethodId, rawPromoCode) {
     const paymentMethodId = parseInt(rawPaymentMethodId, 10);
     if (!Array.isArray(rawItems) || rawItems.length === 0 || !Number.isInteger(paymentMethodId)) {
         throw new HttpError(400, 'All fields are required');
@@ -1134,12 +1138,22 @@ async function createOrder(req, rawItems, rawPaymentMethodId) {
     const [methodRows] = await pdb.query('SELECT 1 FROM Payment_Method WHERE PaymentMethodID = ?', [paymentMethodId]);
     if (methodRows.length === 0) throw new HttpError(400, 'Invalid payment method');
 
+    // Discounts: loyalty tier plus an optional promo code, both worked out here from the database
+    let promo = null;
+    if (rawPromoCode) {
+        try { promo = await checkPromo(pdb, rawPromoCode); } catch (e) { throw new HttpError(400, e.message); }
+    }
+    const loyalty = await loyaltyFor(pdb, req.user.email);
+    const discountPct = Math.min(MAX_TOTAL_DISCOUNT, loyalty.discountPercent + (promo ? promo.percentOff : 0));
+    items.forEach((it) => { it.discountPct = discountPct; it.promoCode = promo ? promo.code : null; });
+
     const orderRef = `TXN-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
     const bookingIds = [];
     let conn;
     try {
         conn = await pdb.getConnection();
         await conn.beginTransaction();
+        if (promo && !(await redeemPromo(conn, promo.code))) throw new HttpError(400, 'That promo code has just been used up');
         for (let i = 0; i < ordered.length; i++) {
             bookingIds.push(await bookOneTicket(conn, req.user, ordered[i], paymentMethodId, orderRef, i));
         }
@@ -1179,7 +1193,7 @@ function sendOrderError(res, err, label) {
 // Several tickets at once (the normal path used by the website).
 app.post('/api/bookings/create-batch', authenticateToken, async (req, res) => {
     try {
-        const { orderRef, tickets } = await createOrder(req, req.body.items, req.body.paymentMethodId);
+        const { orderRef, tickets } = await createOrder(req, req.body.items, req.body.paymentMethodId, req.body.promoCode);
         res.status(201).json({ message: 'Booking created successfully', orderRef, bookings: tickets });
     } catch (err) {
         sendOrderError(res, err, 'Create batch error');
@@ -1189,7 +1203,7 @@ app.post('/api/bookings/create-batch', authenticateToken, async (req, res) => {
 // A single ticket (kept for older clients).
 app.post('/api/bookings/create', authenticateToken, async (req, res) => {
     try {
-        const { tickets } = await createOrder(req, [req.body], req.body.paymentMethodId);
+        const { tickets } = await createOrder(req, [req.body], req.body.paymentMethodId, req.body.promoCode);
         res.status(201).json({ message: 'Booking created successfully', booking: tickets[0] });
     } catch (err) {
         sendOrderError(res, err, 'Create booking error');
@@ -1801,6 +1815,7 @@ app.get('/api/test', (req, res) => {
 // Wraps an async route so a thrown HttpError or any failure reaches the error handler below
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+registerPerkRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, wrap });
 registerFeatureRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, isAdmin, sameEmail, loadTickets, wrap });
 
 // Extras price list (baggage and meals), used by the passenger and payment pages

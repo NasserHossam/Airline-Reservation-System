@@ -158,8 +158,18 @@
                 <div class="summary-card">
                     <h4>Price</h4>
                     <div class="price-item"><span id="fareLabel">Fares</span><span id="fareValue">-</span></div>
+                    <div class="price-item discount-row" id="loyaltyRow" hidden><span id="loyaltyLabel">Member discount</span><span id="loyaltyValue">-</span></div>
+                    <div class="price-item discount-row" id="promoRow" hidden><span id="promoLabel">Promo code</span><span id="promoValue">-</span></div>
                     <div class="price-item"><span>Extras</span><span id="extrasValue">-</span></div>
                     <div class="price-item"><span>Taxes &amp; fees</span><span id="taxValue">-</span></div>
+                    <div class="promo-box">
+                        <label for="promoInput">Promo code</label>
+                        <div class="promo-line">
+                            <input type="text" id="promoInput" maxlength="30" autocomplete="off" placeholder="Enter code">
+                            <button type="button" id="promoBtn">Apply</button>
+                        </div>
+                        <p class="promo-msg" id="promoMsg" role="status"></p>
+                    </div>
                     <div class="price-divider"></div>
                     <div class="price-item total"><span>Total</span><span id="totalPrice">-</span></div>
                 </div>
@@ -179,6 +189,8 @@
     <script>
         let trip = null;
         let extrasList = { baggage: [], meals: [] };
+        let loyalty = { tier: 'Bronze', discountPercent: 0 };   // member discount, from the server
+        let promo = null;                                       // { code, percentOff } once applied
         const TAXES_AND_FEES = 25.00;
         const fmtDate = (d) => new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
         const fmtTime = (d) => new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
@@ -191,6 +203,8 @@
                 trip.seats.every(x => x.length === trip.passengers);
             if (!localStorage.getItem('token')) { alert('You are not logged in. Redirecting to login page...'); window.location.href = '../Login/login.html'; return; }
             if (!ready) { alert('Your booking details are incomplete. Please start again.'); window.location.href = '../booking/booking.html'; return; }
+            fetch(`${API_BASE_URL}/loyalty`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+                .then(r => r.ok ? r.json() : null).then(d => { if (d) { loyalty = d; renderSummary(true); } }).catch(() => {});
             fetch(`${API_BASE_URL}/extras`).then(r => r.json()).then(d => { extrasList = d; renderSummary(true); }).catch(() => {});
             renderSummary();
         });
@@ -227,12 +241,50 @@
             const meal = (id) => ((extrasList.meals || []).find(m => m.id === id) || { price: 0 }).price;
             const extras = trip.passengerList.reduce((s, p) => s + bag(p.baggageKg || 0) + meal(p.meal || 'Standard'), 0) * trip.legs.length;
             document.getElementById('extrasValue').textContent = extras ? money(extras) : 'None';
+            // Same rounding as the server: each ticket's discount is rounded to cents
+            const pct = Math.min(30, loyalty.discountPercent + (promo ? promo.percentOff : 0));
+            const perTicket = (pctPart) => trip.legs.reduce((s, leg) => s + Math.round(parseFloat(leg.fare) * pctPart) / 100, 0) * trip.passengers;
+            const loyaltyOff = perTicket(Math.min(pct, loyalty.discountPercent));
+            const promoOff = perTicket(pct) - loyaltyOff;
+            document.getElementById('loyaltyRow').hidden = !loyaltyOff;
+            document.getElementById('loyaltyLabel').textContent = `${loyalty.tier} member discount (${loyalty.discountPercent}%)`;
+            document.getElementById('loyaltyValue').textContent = '-' + money(loyaltyOff);
+            document.getElementById('promoRow').hidden = !promo;
+            if (promo) {
+                document.getElementById('promoLabel').textContent = `Promo ${promo.code}`;
+                document.getElementById('promoValue').textContent = '-' + money(promoOff);
+            }
+            const discount = loyaltyOff + promoOff;
             const taxes = TAXES_AND_FEES * trip.passengers * trip.legs.length;
             document.getElementById('fareLabel').textContent = `Fares (${trip.passengers} × ${trip.legs.length === 2 ? 'round trip' : 'one way'})`;
             document.getElementById('fareValue').textContent = money(fares);
             document.getElementById('taxValue').textContent = money(taxes);
-            document.getElementById('totalPrice').textContent = money(fares + extras + taxes);
+            document.getElementById('totalPrice').textContent = money(fares - discount + extras + taxes);
         }
+
+        // Promo code: checked by the server, applied to the fares
+        document.getElementById('promoBtn').addEventListener('click', async () => {
+            const input = document.getElementById('promoInput'), msg = document.getElementById('promoMsg');
+            const code = input.value.trim();
+            if (!code) return;
+            msg.className = 'promo-msg'; msg.textContent = 'Checking…';
+            try {
+                const res = await fetch(`${API_BASE_URL}/promo/validate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+                    body: JSON.stringify({ code })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Invalid code');
+                promo = data;
+                msg.className = 'promo-msg ok'; msg.textContent = `${data.percentOff}% off applied`;
+                renderSummary(true);
+            } catch (err) {
+                promo = null;
+                msg.className = 'promo-msg bad'; msg.textContent = err.message;
+                renderSummary(true);
+            }
+        });
 
         // ---------------------------------------------------------------
         // Input helpers
@@ -280,7 +332,7 @@
                 const response = await fetch(`${API_BASE_URL}/bookings/create-batch`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
-                    body: JSON.stringify({ paymentMethodId, items })
+                    body: JSON.stringify({ paymentMethodId, items, promoCode: promo ? promo.code : undefined })
                 });
                 const result = await response.json();
 

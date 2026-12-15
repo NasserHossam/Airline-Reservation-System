@@ -561,3 +561,14 @@ input:checked + .slider:before {
 .ch-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
 button.btn-pass { background: transparent; cursor: pointer; font-family: inherit; }
 button.btn-pass:disabled { opacity: 0.6; cursor: wait; }
+
+/* ---------- Loyalty tier ---------- */
+.tier-card { margin-top: 12px; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; max-width: 340px; padding: 10px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.14); }
+.tier-badge { padding: 4px 12px; border-radius: 999px; font-weight: 800; font-size: 13px; background: #cd7f32; color: #fff; }
+.tier-badge[data-tier='silver'] { background: #94a3b8; }
+.tier-badge[data-tier='gold'] { background: #d99a06; }
+.tier-badge[data-tier='platinum'] { background: #475569; }
+.tier-text { display: flex; flex-direction: column; font-size: 13px; }
+.tier-text span { opacity: .85; font-size: 12px; }
+.tier-bar { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: rgb(255 255 255 / 0.25); overflow: hidden; }
+.tier-bar i { display: block; height: 100%; background: #fff; border-radius: 99px; transition: width .4s; }

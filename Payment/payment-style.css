@@ -633,3 +633,14 @@ body {
 .pax-list li { display: flex; justify-content: space-between; gap: 10px; font-size: 0.95rem; }
 .pax-list .pn { color: var(--text); }
 .pax-list .ps { font-weight: 700; color: var(--brand); white-space: nowrap; }
+
+/* ---------- Promo code & discounts ---------- */
+.discount-row span:last-child { color: #16a34a; font-weight: 700; }
+.promo-box { margin: 12px 0 4px; }
+.promo-box label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.promo-line { display: flex; gap: 8px; }
+.promo-line input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; text-transform: uppercase; }
+.promo-line button { padding: 10px 16px; border: none; border-radius: 10px; background: var(--brand); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.promo-msg { font-size: 12.5px; min-height: 16px; margin-top: 6px; color: var(--muted); }
+.promo-msg.ok { color: #16a34a; }
+.promo-msg.bad { color: #dc2626; }

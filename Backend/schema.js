@@ -9,8 +9,34 @@ const COLUMNS = [
     ['Booking', 'Meal', "VARCHAR(20) NOT NULL DEFAULT 'Standard'"],
     ['Booking', 'Extras_Amount', 'DECIMAL(10,2) NOT NULL DEFAULT 0'],
     ['Booking', 'Reminder_Sent', 'TINYINT(1) NOT NULL DEFAULT 0'],
+    ['Booking', 'Discount_Amount', 'DECIMAL(10,2) NOT NULL DEFAULT 0'],
+    ['Booking', 'Promo_Code', 'VARCHAR(30) NULL'],
+    ['Booking', 'Refund_Amount', 'DECIMAL(10,2) NULL'],
     ['Airport', 'Latitude', 'DECIMAL(9,6) NULL'],
     ['Airport', 'Longitude', 'DECIMAL(9,6) NULL']
+];
+
+// New tables (created only when missing)
+const TABLES = [
+    `CREATE TABLE IF NOT EXISTS Promo_Code (
+        PromoID INT AUTO_INCREMENT PRIMARY KEY,
+        Code VARCHAR(30) NOT NULL UNIQUE,
+        Percent_Off INT NOT NULL,
+        Expires_At DATE NULL,
+        Max_Uses INT NULL,
+        Used_Count INT NOT NULL DEFAULT 0,
+        Active TINYINT(1) NOT NULL DEFAULT 1,
+        Created_At DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS Waitlist (
+        WaitlistID INT AUTO_INCREMENT PRIMARY KEY,
+        Email VARCHAR(100) NOT NULL,
+        FlightID INT NOT NULL,
+        TicketTypeID INT NOT NULL,
+        Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+        Notified_At DATETIME NULL,
+        UNIQUE KEY uq_waitlist (Email, FlightID, TicketTypeID)
+    )`
 ];
 
 // Positions of well-known airports (used to draw the route map). Add yours with an UPDATE if needed.
@@ -40,6 +66,7 @@ async function ensureSchema(pdb) {
             added++;
         }
     }
+    for (const sql of TABLES) await pdb.query(sql);
     if (added) console.log(`Database upgraded: ${added} new column(s) added.`);
 
     for (const [code, [lat, lon]] of Object.entries(AIRPORT_POSITIONS)) {

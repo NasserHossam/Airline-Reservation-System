@@ -24,3 +24,30 @@ UPDATE Airport SET Latitude = 21.6796,  Longitude = 39.1565  WHERE IATA_Code = '
 UPDATE Airport SET Latitude = 51.4700,  Longitude = -0.4543  WHERE IATA_Code = 'LHR';
 UPDATE Airport SET Latitude = 40.6413,  Longitude = -73.7781 WHERE IATA_Code = 'JFK';
 UPDATE Airport SET Latitude = 49.0097,  Longitude = 2.5479   WHERE IATA_Code = 'CDG';
+
+-- Promo codes, loyalty discounts, refunds, waitlist (also added automatically by the API)
+ALTER TABLE Booking
+    ADD COLUMN Discount_Amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+    ADD COLUMN Promo_Code      VARCHAR(30)    NULL,
+    ADD COLUMN Refund_Amount   DECIMAL(10,2)  NULL;
+
+CREATE TABLE IF NOT EXISTS Promo_Code (
+    PromoID     INT AUTO_INCREMENT PRIMARY KEY,
+    Code        VARCHAR(30) NOT NULL UNIQUE,
+    Percent_Off INT NOT NULL,
+    Expires_At  DATE NULL,
+    Max_Uses    INT NULL,
+    Used_Count  INT NOT NULL DEFAULT 0,
+    Active      TINYINT(1) NOT NULL DEFAULT 1,
+    Created_At  DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS Waitlist (
+    WaitlistID   INT AUTO_INCREMENT PRIMARY KEY,
+    Email        VARCHAR(100) NOT NULL,
+    FlightID     INT NOT NULL,
+    TicketTypeID INT NOT NULL,
+    Created_At   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    Notified_At  DATETIME NULL,
+    UNIQUE KEY uq_waitlist (Email, FlightID, TicketTypeID)
+);

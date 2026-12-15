@@ -45,6 +45,14 @@
                     <h1 id="profileName">John Doe</h1>
                     <p id="profileEmail">john.doe@example.com</p>
                     <span class="member-since">Member since: <span id="memberDate">December 2024</span></span>
+                    <div class="tier-card" id="tierCard" hidden>
+                        <span class="tier-badge" id="tierBadge">Bronze</span>
+                        <div class="tier-text">
+                            <strong id="tierPoints">0 points</strong>
+                            <span id="tierNext"></span>
+                        </div>
+                        <div class="tier-bar" aria-hidden="true"><i id="tierFill"></i></div>
+                    </div>
                 </div>
             </div>
 
@@ -300,6 +308,24 @@
 
         // Load data on page load
         loadUserProfile();
+
+        // Loyalty tier and progress to the next one
+        (async function loadLoyalty() {
+            try {
+                const res = await fetch(`${API_BASE_URL}/loyalty`, { headers: authHeaders() });
+                if (!res.ok) return;
+                const d = await res.json();
+                const badge = document.getElementById('tierBadge');
+                badge.textContent = d.tier; badge.dataset.tier = d.tier.toLowerCase();
+                document.getElementById('tierPoints').textContent = `${d.points.toLocaleString()} points`;
+                document.getElementById('tierNext').textContent = d.nextTier
+                    ? `${d.pointsToNext.toLocaleString()} more for ${d.nextTier}` + (d.discountPercent ? ` · you save ${d.discountPercent}% on fares` : '')
+                    : `Top tier · you save ${d.discountPercent}% on fares`;
+                const cur = d.tiers.find(t => t.name === d.tier), nxt = d.tiers.find(t => t.name === d.nextTier);
+                document.getElementById('tierFill').style.width = nxt ? Math.min(100, Math.round((d.points - cur.min) / (nxt.min - cur.min) * 100)) + '%' : '100%';
+                document.getElementById('tierCard').hidden = false;
+            } catch (e) { /* the badge just stays hidden */ }
+        })();
         loadUserStats();
         loadMyBookings();
 
