@@ -644,3 +644,4 @@ body {
 .promo-msg { font-size: 12.5px; min-height: 16px; margin-top: 6px; color: var(--muted); }
 .promo-msg.ok { color: #16a34a; }
 .promo-msg.bad { color: #dc2626; }
+.discount-row[hidden] { display: none; }

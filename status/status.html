@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flight status - AeroBooker</title>
+    <link rel="stylesheet" href="../Home/home-style.css?v=20261210">
+    <link rel="stylesheet" href="status.css?v=20261210">
+    <link rel="stylesheet" href="../shared/theme.css?v=20261210">
+    <script src="../shared/ui.js?v=20261210"></script>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="logo"><span> ✈️ AeroBooker</span></div>
+            <ul class="nav-menu">
+                <li><a href="../index.html">Home</a></li>
+                <li><a href="../booking/booking.html">Book Flight</a></li>
+                <li><a href="../map/map.html">Route map</a></li>
+                <li><a href="#" class="active">Flight status</a></li>
+                <li><a href="../contact-us/contact.html">Contact Us</a></li>
+            </ul>
+            <div class="nav-right" id="navAuth"></div>
+        </div>
+    </nav>
+
+    <main class="status-page">
+        <header class="status-head">
+            <h1>Flight status</h1>
+            <p>Gate, boarding time and delays for any flight. No account needed.</p>
+        </header>
+
+        <form id="lookup" class="lookup" role="search">
+            <label for="flightNo" class="sr-only">Flight number</label>
+            <input id="flightNo" type="text" placeholder="Flight number, for example MS100" maxlength="8" autocomplete="off" required>
+            <button type="submit">Check status</button>
+        </form>
+
+        <section id="result" aria-live="polite"></section>
+
+        <section class="board" aria-labelledby="boardTitle">
+            <div class="board-head">
+                <h2 id="boardTitle">Next departures</h2>
+                <span id="updated" class="updated"></span>
+            </div>
+            <div id="boardList" class="board-list"></div>
+        </section>
+    </main>
+
+    <script src="../shared/config.js?v=20261210"></script>
+    <script>
+        const fmtTime = (d) => new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        const fmtDay = (d) => new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        let lastQuery = '';
+
+        // Navbar: log in / account depending on the session
+        (function auth() {
+            const box = document.getElementById('navAuth');
+            if (localStorage.getItem('token')) {
+                box.innerHTML = '<a href="../Home/home.html" class="logout-btn" style="text-decoration:none">My account</a>';
+            } else {
+                box.innerHTML = '<a class="logout-btn" href="../Login/login.html" style="text-decoration:none">Log in</a>';
+            }
+        })();
+
+        // What the traveller should read: the stored status, adjusted by the clock
+        function describe(f) {
+            const now = Date.now(), dep = new Date(f.Departure_Time).getTime(), arr = new Date(f.Arrival_Time).getTime();
+            if (f.Status === 'Cancelled') return { label: 'Cancelled', tone: 'bad', step: -1 };
+            if (now >= arr) return { label: 'Landed', tone: 'done', step: 3 };
+            if (f.Status === 'Departed' || now >= dep) return { label: 'In the air', tone: 'ok', step: 2 };
+            if (f.Status === 'Boarding') return { label: 'Boarding', tone: 'ok', step: 1 };
+            if (f.Status === 'Delayed') return { label: 'Delayed', tone: 'warn', step: 0 };
+            return { label: 'On time', tone: 'ok', step: 0 };
+        }
+
+        function countdown(f) {
+            const mins = Math.round((new Date(f.Departure_Time) - Date.now()) / 60000);
+            if (mins <= 0) return '';
+            if (mins < 90) return `Departs in ${mins} min`;
+            const h = Math.floor(mins / 60);
+            return h < 48 ? `Departs in ${h} h ${mins % 60} min` : `Departs in ${Math.round(h / 24)} days`;
+        }
+
+        function card(f) {
+            const s = describe(f);
+            const el = document.createElement('article');
+            el.className = 'fs-card';
+            const steps = ['Scheduled', 'Boarding', 'Departed', 'Landed'];
+            el.innerHTML = `
+                <div class="fs-top">
+                    <div><span class="fs-no"></span><span class="fs-day"></span></div>
+                    <span class="fs-pill"></span>
+                </div>
+                <div class="fs-route">
+                    <div><strong class="o"></strong><span class="oc"></span></div>
+                    <span class="fs-arrow" aria-hidden="true">✈</span>
+                    <div class="r"><strong class="d"></strong><span class="dc"></span></div>
+                </div>
+                <dl class="fs-facts">
+                    <div><dt>Gate</dt><dd class="g"></dd></div>
+                    <div><dt>Boarding</dt><dd class="b"></dd></div>
+                    <div><dt>Departs</dt><dd class="dt"></dd></div>
+                    <div><dt>Arrives</dt><dd class="at"></dd></div>
+                </dl>
+                <p class="fs-count"></p>
+                <ol class="fs-steps" aria-label="Progress"></ol>`;
+            el.querySelector('.fs-no').textContent = f.Flight_Number;
+            el.querySelector('.fs-day').textContent = fmtDay(f.Departure_Time);
+            const pill = el.querySelector('.fs-pill'); pill.textContent = s.label; pill.dataset.tone = s.tone;
+            el.querySelector('.o').textContent = f.Origin; el.querySelector('.oc').textContent = f.OriginCity;
+            el.querySelector('.d').textContent = f.Destination; el.querySelector('.dc').textContent = f.DestCity;
+            el.querySelector('.g').textContent = f.Gate_Number || 'To be announced';
+            el.querySelector('.b').textContent = fmtTime(f.Boarding_Time);
+            el.querySelector('.dt').textContent = fmtTime(f.Departure_Time);
+            el.querySelector('.at').textContent = fmtTime(f.Arrival_Time);
+            el.querySelector('.fs-count').textContent = s.tone === 'bad' ? 'This flight was cancelled. Passengers have been refunded.' : (s.tone === 'warn' ? 'Delayed. Check again for the new time. ' : '') + countdown(f);
+            const ol = el.querySelector('.fs-steps');
+            steps.forEach((name, i) => {
+                const li = document.createElement('li'); li.textContent = name;
+                if (s.step >= i) li.className = 'on';
+                ol.appendChild(li);
+            });
+            if (s.tone === 'bad') ol.hidden = true;
+            return el;
+        }
+
+        async function lookup(number) {
+            const out = document.getElementById('result');
+            lastQuery = number;
+            out.innerHTML = '<p class="fs-note">Looking…</p>';
+            try {
+                const res = await fetch(`${API_BASE_URL}/flight-status?flight=${encodeURIComponent(number)}`);
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Could not check that flight');
+                out.innerHTML = '';
+                if (!data.flights.length) { out.innerHTML = `<p class="fs-note">No upcoming flight found for ${number.replace(/[<>&]/g, '')}. Check the number on your booking.</p>`; return; }
+                data.flights.forEach(f => out.appendChild(card(f)));
+            } catch (err) {
+                out.innerHTML = '';
+                const p = document.createElement('p'); p.className = 'fs-note'; p.textContent = err.message; out.appendChild(p);
+            }
+        }
+
+        async function loadBoard() {
+            const list = document.getElementById('boardList');
+            try {
+                const res = await fetch(`${API_BASE_URL}/flight-status/board`);
+                if (!res.ok) throw new Error();
+                const flights = (await res.json()).flights;
+                list.innerHTML = '';
+                if (!flights.length) { list.innerHTML = '<p class="fs-note">No departures scheduled.</p>'; return; }
+                flights.forEach(f => {
+                    const s = describe(f);
+                    const row = document.createElement('button');
+                    row.type = 'button'; row.className = 'board-row';
+                    row.innerHTML = '<span class="br-time"></span><span class="br-no"></span><span class="br-route"></span><span class="br-gate"></span><span class="fs-pill"></span>';
+                    row.querySelector('.br-time').textContent = `${fmtDay(f.Departure_Time)} ${fmtTime(f.Departure_Time)}`;
+                    row.querySelector('.br-no').textContent = f.Flight_Number;
+                    row.querySelector('.br-route').textContent = `${f.Origin} → ${f.Destination}`;
+                    row.querySelector('.br-gate').textContent = f.Gate_Number ? `Gate ${f.Gate_Number}` : '';
+                    const p = row.querySelector('.fs-pill'); p.textContent = s.label; p.dataset.tone = s.tone;
+                    row.addEventListener('click', () => { document.getElementById('flightNo').value = f.Flight_Number; lookup(f.Flight_Number); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+                    list.appendChild(row);
+                });
+                document.getElementById('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+            } catch (e) {
+                list.innerHTML = '<p class="fs-note">Could not load departures. Make sure the server is running.</p>';
+            }
+        }
+
+        document.getElementById('lookup').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const n = document.getElementById('flightNo').value.trim().toUpperCase();
+            if (n) lookup(n);
+        });
+
+        // A link like status.html?flight=MS100 works too
+        const fromUrl = new URLSearchParams(location.search).get('flight');
+        if (fromUrl) { document.getElementById('flightNo').value = fromUrl.toUpperCase(); lookup(fromUrl.toUpperCase()); }
+        loadBoard();
+        // Keep it live while the page is open
+        setInterval(() => { if (!document.hidden) { loadBoard(); if (lastQuery) lookup(lastQuery); } }, 30000);
+    </script>
+</body>
+</html>

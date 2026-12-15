@@ -392,6 +392,37 @@ function registerFeatureRoutes(app, deps) {
     };
 
     // ---------------------------------------------------------------------------
+    // Public flight status: look up a flight by number, or see the next departures
+    // ---------------------------------------------------------------------------
+    const STATUS_SELECT = `SELECT f.Flight_Number, DATE_FORMAT(f.Flight_Date, '%Y-%m-%d') AS Flight_Date, f.Departure_Time, f.Arrival_Time,
+            f.Gate_Number, fs.Status_Name AS Status,
+            orig.IATA_Code AS Origin, orig.City AS OriginCity, dest.IATA_Code AS Destination, dest.City AS DestCity
+        FROM Flight f
+        INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+        INNER JOIN Route r ON f.RouteID = r.RouteID
+        INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+        INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID`;
+
+    // Boarding opens 45 minutes before departure (the same time printed on the boarding pass)
+    const withBoarding = (rows) => rows.map((r) => ({ ...r, Boarding_Time: new Date(new Date(r.Departure_Time).getTime() - 45 * 60000) }));
+
+    app.get('/api/flight-status', wrap(async (req, res) => {
+        const number = String(req.query.flight || '').trim().toUpperCase();
+        if (!/^[A-Z0-9]{2,8}$/.test(number)) throw new HttpError(400, 'Enter a flight number like MS100');
+        // Flights from yesterday onwards: people check on flights that just left or landed too
+        const [rows] = await pdb.query(
+            `${STATUS_SELECT} WHERE UPPER(f.Flight_Number) = ? AND f.Arrival_Time > DATE_SUB(NOW(), INTERVAL 1 DAY)
+             ORDER BY f.Departure_Time LIMIT 10`, [number]);
+        res.json({ flights: withBoarding(rows) });
+    }));
+
+    app.get('/api/flight-status/board', wrap(async (req, res) => {
+        const [rows] = await pdb.query(
+            `${STATUS_SELECT} WHERE f.Departure_Time > DATE_SUB(NOW(), INTERVAL 3 HOUR) ORDER BY f.Departure_Time LIMIT 12`);
+        res.json({ flights: withBoarding(rows) });
+    }));
+
+    // ---------------------------------------------------------------------------
     // Flights: cancel everything on a flight, tell the passengers
     // ---------------------------------------------------------------------------
 
