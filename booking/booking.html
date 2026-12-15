@@ -383,7 +383,7 @@
                     queryParams += `&class=${encodeURIComponent(flightClass)}`;
                 }
 
-                const response = await fetch(`${API_BASE_URL}/flights/search?${queryParams}`);
+                const response = await fetch(`${API_BASE_URL}/flights/search?${queryParams}&includeFull=1`);
 
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
@@ -518,19 +518,21 @@
                             </div>
                         </div>
 
+                        ${flight.Available_Seats === 0 && stage !== 'return' ? `<button class="action-btn waitlist-btn" type="button" data-flight-index="${index}">Full · Join the waitlist</button>` : `
                         <button class="action-btn select-flight-btn" data-flight-index="${index}" ${flight.Available_Seats < paxNeeded() ? 'disabled' : ''}>
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <polyline points="9 11 12 14 22 4"></polyline>
                                 <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
                             </svg>
                             ${flight.Available_Seats < paxNeeded() ? `Only ${flight.Available_Seats} seat${flight.Available_Seats === 1 ? '' : 's'} left` : (stage === 'return' ? 'Select return flight' : 'Select Flight')}
-                        </button>
+                        </button>`}
                     </div>
                 `;
             }).join('');
 
             // Attach event listeners to all select buttons
             attachFlightSelectionHandlers();
+            document.querySelectorAll('.waitlist-btn').forEach(btn => btn.addEventListener('click', () => joinWaitlist(allFlights[parseInt(btn.dataset.flightIndex, 10)], btn)));
 
             console.log(`✅ Displayed ${flights.length} flights`);
         }
@@ -630,6 +632,22 @@
                 displayFlights(outboundResults);
                 loadPriceStrip();
             });
+        }
+
+        async function joinWaitlist(flight, btn) {
+            if (!localStorage.getItem('token')) { window.location.href = '../Login/login.html?next=' + encodeURIComponent(location.pathname + location.search); return; }
+            btn.disabled = true;
+            try {
+                const res = await fetch(`${API_BASE_URL}/waitlist`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+                    body: JSON.stringify({ flightId: flight.FlightID, ticketTypeId: flight.TicketTypeID })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Could not join the waitlist');
+                toast(data.message, 'success');
+                btn.textContent = 'On the waitlist ✓';
+            } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
         }
 
         // Cheapest fare for each day around the chosen date; clicking a day searches it.

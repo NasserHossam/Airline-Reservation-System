@@ -431,6 +431,17 @@ async function sendFlightChangeEmail(tickets, to, change, details = {}) {
         shell(title, color, inner), `flight ${change} notice`);
 }
 
+/** "A seat opened up": sent to the person who has waited longest. */
+async function sendWaitlistEmail(w, to, bookUrl) {
+    const inner = `
+        <p>Good news: a <strong>${esc(w.Type_Name)}</strong> seat is now free on flight <strong>${esc(w.Flight_Number)}</strong>
+        (${esc(w.Origin)} &rarr; ${esc(w.Destination)}, ${formatDate(w.Departure_Time)} at ${formatTime(w.Departure_Time)}).</p>
+        <p>Seats go to whoever books first, so don't wait too long.</p>
+        ${bookUrl ? `<p style="text-align:center;margin:22px 0;"><a href="${esc(bookUrl)}" style="background:#2563eb;color:white;text-decoration:none;padding:12px 26px;border-radius:8px;font-weight:600;display:inline-block;">Book this seat</a></p>` : ''}`;
+    return sendMail(to, `A seat opened up on ${w.Flight_Number}`,
+        shell('A seat is available', 'linear-gradient(135deg,#16a34a 0%,#14532d 100%)', inner), 'waitlist notice');
+}
+
 const isEmailConfigured = () => isConfigured;
 
-module.exports = { sendReminderEmail, sendFlightChangeEmail, sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured };
+module.exports = { sendWaitlistEmail, sendReminderEmail, sendFlightChangeEmail, sendBookingConfirmationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendContactMessage, sendVerificationEmail, isEmailConfigured };

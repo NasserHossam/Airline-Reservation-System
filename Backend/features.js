@@ -2,7 +2,7 @@
 // Registered from server.js with the helpers it needs, so this file stays focused on the features.
 
 const { refundQuote } = require('./refunds');
-const { sendFlightChangeEmail, sendReminderEmail, isEmailConfigured } = require('./mailer');
+const { sendFlightChangeEmail, sendReminderEmail, sendWaitlistEmail, isEmailConfigured } = require('./mailer');
 
 const CHECKIN_OPENS_HOURS = Number(process.env.CHECKIN_OPENS_HOURS) || 24;   // opens this long before departure
 const CHECKIN_CLOSES_MINUTES = 60;                                            // closes this long before departure
@@ -141,6 +141,7 @@ function registerFeatureRoutes(app, deps) {
             await conn.commit();
 
             const [ticket] = await loadTickets(pdb, [bookingId]);
+            if (app.locals.notifyWaitlist) app.locals.notifyWaitlist(b.FlightID);
             res.json({ message: `Moved to ${ticket.Flight_Number}, seat ${chosen.Seat_Number}.`, booking: ticket });
         } catch (err) {
             if (conn) await conn.rollback().catch(() => {});
@@ -302,6 +303,7 @@ function registerFeatureRoutes(app, deps) {
             await conn.commit();
 
             const [ticket] = await loadTickets(pdb, [bookingId]);
+            if (app.locals.notifyWaitlist) app.locals.notifyWaitlist(ctx.b.FlightID);
             res.json({ message: `Upgraded to ${target.Type_Name}, seat ${chosen.Seat_Number}. $${diff.toFixed(2)} charged.`, booking: ticket });
         } catch (err) {
             if (conn) await conn.rollback().catch(() => {});
@@ -310,6 +312,84 @@ function registerFeatureRoutes(app, deps) {
             if (conn) conn.release();
         }
     }));
+
+    // ---------------------------------------------------------------------------
+    // Waitlist: join when a class is full, get an email when a seat frees up
+    // ---------------------------------------------------------------------------
+    const FREE_SEATS_SQL = `(SELECT COUNT(*) FROM Seat s WHERE s.AircraftID = f.AircraftID AND s.Seat_Class = tt.Type_Name
+        AND NOT EXISTS (SELECT 1 FROM Flight_Seat fl WHERE fl.FlightID = f.FlightID AND fl.SeatID = s.SeatID AND fl.Is_Booked = 1))`;
+
+    app.post('/api/waitlist', authenticateToken, wrap(async (req, res) => {
+        const flightId = parseInt(req.body && req.body.flightId, 10);
+        const ticketTypeId = parseInt(req.body && req.body.ticketTypeId, 10);
+        if (!Number.isInteger(flightId) || !Number.isInteger(ticketTypeId)) throw new HttpError(400, 'Invalid flight or class');
+        const [rows] = await pdb.query(
+            `SELECT f.FlightID, f.Departure_Time, fs.Status_Name, ${FREE_SEATS_SQL} AS Free_Seats
+             FROM Flight f INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID
+             INNER JOIN Ticket_Type tt ON tt.TicketTypeID = ? WHERE f.FlightID = ?`, [ticketTypeId, flightId]);
+        if (rows.length === 0) throw new HttpError(404, 'Flight not found');
+        const f = rows[0];
+        if (f.Status_Name !== 'Scheduled' || new Date(f.Departure_Time) <= new Date()) throw new HttpError(400, 'This flight is not open for booking');
+        if (f.Free_Seats > 0) throw new HttpError(400, 'There are seats available in that class, so you can book it now');
+        try {
+            await pdb.query('INSERT INTO Waitlist (Email, FlightID, TicketTypeID) VALUES (?, ?, ?)', [req.user.email, flightId, ticketTypeId]);
+        } catch (err) {
+            if (err.code === 'ER_DUP_ENTRY') throw new HttpError(409, 'You are already on the waitlist for this flight');
+            throw err;
+        }
+        res.status(201).json({ message: 'You are on the waitlist. We will email you if a seat becomes free.' });
+    }));
+
+    app.get('/api/waitlist/mine', authenticateToken, wrap(async (req, res) => {
+        const [rows] = await pdb.query(
+            `SELECT w.WaitlistID, w.Notified_At, f.Flight_Number, f.Flight_Date, f.Departure_Time, tt.Type_Name,
+                    orig.IATA_Code AS Origin, dest.IATA_Code AS Destination, orig.City AS OriginCity, dest.City AS DestCity,
+                    ${FREE_SEATS_SQL} AS Free_Seats
+             FROM Waitlist w
+             INNER JOIN Flight f ON w.FlightID = f.FlightID
+             INNER JOIN Ticket_Type tt ON w.TicketTypeID = tt.TicketTypeID
+             INNER JOIN Route r ON f.RouteID = r.RouteID
+             INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+             INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+             WHERE w.Email = ? AND f.Departure_Time > NOW() ORDER BY f.Departure_Time`, [req.user.email]);
+        res.json({ waitlist: rows });
+    }));
+
+    app.delete('/api/waitlist/:id', authenticateToken, wrap(async (req, res) => {
+        const [r] = await pdb.query('DELETE FROM Waitlist WHERE WaitlistID = ? AND Email = ?', [parseInt(req.params.id, 10), req.user.email]);
+        if (r.affectedRows === 0) throw new HttpError(404, 'Not on your waitlist');
+        res.json({ message: 'Removed from the waitlist' });
+    }));
+
+    /** After seats were freed on a flight: email the people who have waited longest, one per free seat. Never throws. */
+    app.locals.notifyWaitlist = async (flightId) => {
+        try {
+            const [classes] = await pdb.query(
+                `SELECT tt.TicketTypeID, ${FREE_SEATS_SQL} AS Free_Seats
+                 FROM Flight f INNER JOIN Ticket_Type tt ON tt.TicketTypeID IN (SELECT DISTINCT TicketTypeID FROM Waitlist WHERE FlightID = f.FlightID)
+                 WHERE f.FlightID = ?`, [flightId]);
+            for (const c of classes) {
+                if (c.Free_Seats < 1) continue;
+                const [waiting] = await pdb.query(
+                    `SELECT w.WaitlistID, w.Email, f.Flight_Number, f.Departure_Time, DATE_FORMAT(f.Flight_Date, '%Y-%m-%d') AS Day,
+                            tt.Type_Name, orig.IATA_Code AS Origin, dest.IATA_Code AS Destination, orig.City AS OriginCity, dest.City AS DestCity
+                     FROM Waitlist w INNER JOIN Flight f ON w.FlightID = f.FlightID
+                     INNER JOIN Ticket_Type tt ON w.TicketTypeID = tt.TicketTypeID
+                     INNER JOIN Route r ON f.RouteID = r.RouteID
+                     INNER JOIN Airport orig ON r.Origin_AirportID = orig.AirportID
+                     INNER JOIN Airport dest ON r.Destination_AirportID = dest.AirportID
+                     WHERE w.FlightID = ? AND w.TicketTypeID = ? AND w.Notified_At IS NULL AND f.Departure_Time > NOW()
+                     ORDER BY w.Created_At LIMIT ?`, [flightId, c.TicketTypeID, Number(c.Free_Seats)]);
+                for (const w of waiting) {
+                    const url = `${process.env.FRONTEND_URL || ''}/booking/booking.html?origin=${encodeURIComponent(w.OriginCity)}&destination=${encodeURIComponent(w.DestCity)}&date=${w.Day}&class=${encodeURIComponent(w.Type_Name)}`;
+                    await pdb.query('UPDATE Waitlist SET Notified_At = NOW() WHERE WaitlistID = ?', [w.WaitlistID]);
+                    await sendWaitlistEmail(w, w.Email, url);
+                }
+            }
+        } catch (err) {
+            console.error('Waitlist notification failed:', err.message);
+        }
+    };
 
     // ---------------------------------------------------------------------------
     // Flights: cancel everything on a flight, tell the passengers

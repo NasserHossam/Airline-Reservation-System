@@ -805,7 +805,7 @@ app.get('/api/flights/search', (req, res) => {
         GROUP BY f.FlightID, f.Flight_Number, f.Departure_Time, f.Arrival_Time, 
                  f.Flight_Date, orig.City, orig.IATA_Code, dest.City, dest.IATA_Code,
                  a.Model, fs.Status_Name, tt.Type_Name, tt.Base_Fare, tt.TicketTypeID
-        HAVING Available_Seats > 0
+        ${req.query.includeFull === '1' ? '' : 'HAVING Available_Seats > 0'}
         ORDER BY f.Departure_Time
     `;
 
@@ -1166,6 +1166,7 @@ async function createOrder(req, rawItems, rawPaymentMethodId, rawPromoCode) {
         if (conn) conn.release();
     }
 
+    await pdb.query('DELETE FROM Waitlist WHERE Email = ? AND FlightID IN (?)', [req.user.email, [...new Set(items.map((it) => it.flightId))]]).catch(() => {});
     const tickets = await loadTickets(pdb, bookingIds);
     console.log(`Order ${orderRef}: ${tickets.length} ticket(s) booked`);
 
@@ -1366,6 +1367,7 @@ app.put('/api/bookings/:bookingId/cancel', authenticateToken, async (req, res) =
 
         await conn.commit();
         const note = refund.amount > 0 ? ` $${refund.amount.toFixed(2)} will be refunded.` : ' This ticket was not refundable.';
+        if (app.locals.notifyWaitlist) app.locals.notifyWaitlist(booking.FlightID);
         res.status(200).json({ message: 'Booking cancelled.' + note, refund });
     } catch (err) {
         if (conn) await conn.rollback().catch(() => {});

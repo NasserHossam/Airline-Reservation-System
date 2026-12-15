@@ -192,6 +192,12 @@
                     </div>
                 </div>
 
+                <!-- Waitlist -->
+                <div class="profile-card" id="waitlistCard" style="grid-column: 1 / -1;" hidden>
+                    <div class="card-header"><h2>My waitlist</h2></div>
+                    <div id="waitlistList" class="bookings-list"></div>
+                </div>
+
                 <!-- My Bookings -->
                 <div class="profile-card" id="bookings" style="grid-column: 1 / -1;">
                     <div class="card-header">
@@ -326,6 +332,36 @@
                 document.getElementById('tierCard').hidden = false;
             } catch (e) { /* the badge just stays hidden */ }
         }
+        async function loadWaitlist() {
+            try {
+                const res = await fetch(`${API_BASE_URL}/waitlist/mine`, { headers: authHeaders() });
+                if (!res.ok) return;
+                const items = (await res.json()).waitlist;
+                const card = document.getElementById('waitlistCard'), list = document.getElementById('waitlistList');
+                card.hidden = items.length === 0;
+                list.innerHTML = '';
+                items.forEach(w => {
+                    const row = document.createElement('div'); row.className = 'booking-item';
+                    const day = new Date(w.Flight_Date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                    row.innerHTML = '<div class="booking-item-info"><h4></h4><p></p></div><div class="booking-actions"></div>';
+                    row.querySelector('h4').textContent = `${w.Flight_Number} · ${w.Origin} → ${w.Destination}`;
+                    row.querySelector('p').textContent = `${day} · ${w.Type_Name} · ` + (w.Free_Seats > 0 ? 'A seat is free now. Book it before it goes.' : 'Waiting for a seat');
+                    const actions = row.querySelector('.booking-actions');
+                    if (w.Free_Seats > 0) {
+                        const a = document.createElement('a'); a.className = 'btn-pass';
+                        a.href = `../booking/booking.html?origin=${encodeURIComponent(w.OriginCity)}&destination=${encodeURIComponent(w.DestCity)}&date=${new Date(w.Flight_Date).toISOString().slice(0, 10)}&class=${encodeURIComponent(w.Type_Name)}`;
+                        a.textContent = 'Book now'; actions.appendChild(a);
+                    }
+                    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-cancel-booking'; b.textContent = 'Leave';
+                    b.addEventListener('click', async () => {
+                        await fetch(`${API_BASE_URL}/waitlist/${w.WaitlistID}`, { method: 'DELETE', headers: authHeaders() });
+                        loadWaitlist();
+                    });
+                    actions.appendChild(b); list.appendChild(row);
+                });
+            } catch (e) { /* the card stays hidden */ }
+        }
+        loadWaitlist();
         loadLoyalty();
         loadUserStats();
         loadMyBookings();
