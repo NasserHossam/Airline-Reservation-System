@@ -310,7 +310,7 @@
         loadUserProfile();
 
         // Loyalty tier and progress to the next one
-        (async function loadLoyalty() {
+        async function loadLoyalty() {
             try {
                 const res = await fetch(`${API_BASE_URL}/loyalty`, { headers: authHeaders() });
                 if (!res.ok) return;
@@ -325,7 +325,8 @@
                 document.getElementById('tierFill').style.width = nxt ? Math.min(100, Math.round((d.points - cur.min) / (nxt.min - cur.min) * 100)) + '%' : '100%';
                 document.getElementById('tierCard').hidden = false;
             } catch (e) { /* the badge just stays hidden */ }
-        })();
+        }
+        loadLoyalty();
         loadUserStats();
         loadMyBookings();
 
@@ -418,7 +419,18 @@
         }
 
         async function cancelBooking(bookingId) {
-            if (!await confirmDialog('The seat goes back on sale and this cannot be undone.', { title: 'Cancel this booking?', confirmText: 'Cancel booking', cancelText: 'Keep it', danger: true })) {
+            let detail = 'The seat goes back on sale and this cannot be undone.';
+            try {
+                const q = await fetch(`${API_BASE_URL}/bookings/${bookingId}/refund-quote`, { headers: authHeaders() });
+                if (q.ok) {
+                    const r = await q.json();
+                    detail = (r.amount > 0
+                        ? `You will get $${r.amount.toFixed(2)} back (${r.percent}% of $${r.total.toFixed(2)}).`
+                        : 'This ticket is no longer refundable, so you would get nothing back.')
+                        + ` ${r.rule}. This cannot be undone.`;
+                }
+            } catch (e) { /* keep the generic text */ }
+            if (!await confirmDialog(detail, { title: 'Cancel this booking?', confirmText: 'Cancel booking', cancelText: 'Keep it', danger: true })) {
                 return;
             }
 
@@ -436,8 +448,10 @@
                 const data = await response.json();
 
                 if (response.ok) {
+                    toast(data.message, 'success');
                     loadMyBookings();
                     loadUserStats();
+                    loadLoyalty();
                 } else {
                     alert(data.message || 'Failed to cancel booking');
                     if (button) {

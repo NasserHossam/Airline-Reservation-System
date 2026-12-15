@@ -14,6 +14,7 @@ const dns = require('dns').promises;
 const { buildBoardingPassPdf, ticketQrDataUrl } = require('./boardingPass');
 const { ensureSchema } = require('./schema');
 const { registerPerkRoutes } = require('./perks');
+const { refundQuote } = require('./refunds');
 const { loyaltyFor, checkPromo, redeemPromo, MAX_TOTAL_DISCOUNT } = require('./loyalty');
 const { registerFeatureRoutes, checkInWindow } = require('./features');
 const { BAGGAGE, MEALS, includedBaggage, priceExtras } = require('./extras');
@@ -1328,9 +1329,10 @@ app.put('/api/bookings/:bookingId/cancel', authenticateToken, async (req, res) =
 
         // Lock the booking row so two concurrent cancels can't both refund it.
         const [rows] = await conn.query(
-            `SELECT b.BookingID, b.FlightID, b.Booking_Status, p.Email AS PassengerEmail
+            `SELECT b.BookingID, b.FlightID, b.Booking_Status, b.Total_Amount, f.Departure_Time, p.Email AS PassengerEmail
              FROM Booking b
              INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
+             INNER JOIN Flight f ON b.FlightID = f.FlightID
              WHERE b.BookingID = ? FOR UPDATE`,
             [bookingId]
         );
@@ -1348,7 +1350,8 @@ app.put('/api/bookings/:bookingId/cancel', authenticateToken, async (req, res) =
             throw new HttpError(400, 'A completed booking cannot be cancelled');
         }
 
-        await conn.query("UPDATE Booking SET Booking_Status = 'Cancelled' WHERE BookingID = ?", [bookingId]);
+        const refund = refundQuote(booking.Departure_Time, booking.Total_Amount);
+        await conn.query("UPDATE Booking SET Booking_Status = 'Cancelled', Refund_Amount = ? WHERE BookingID = ?", [refund.amount, bookingId]);
 
         const [seatRows] = await conn.query('SELECT SeatID FROM Booking_Seat WHERE BookingID = ?', [bookingId]);
         const seatIds = seatRows.map((r) => r.SeatID);
@@ -1359,10 +1362,11 @@ app.put('/api/bookings/:bookingId/cancel', authenticateToken, async (req, res) =
             );
         }
 
-        await conn.query("UPDATE Payment SET Payment_Status = 'Refunded' WHERE BookingID = ?", [bookingId]);
+        await conn.query('UPDATE Payment SET Payment_Status = ? WHERE BookingID = ?', [refund.paymentStatus, bookingId]);
 
         await conn.commit();
-        res.status(200).json({ message: 'Booking cancelled successfully' });
+        const note = refund.amount > 0 ? ` $${refund.amount.toFixed(2)} will be refunded.` : ' This ticket was not refundable.';
+        res.status(200).json({ message: 'Booking cancelled.' + note, refund });
     } catch (err) {
         if (conn) await conn.rollback().catch(() => {});
         if (err instanceof HttpError) {
@@ -1435,9 +1439,10 @@ app.get('/api/dashboard/recent-flights', authenticateToken, (req, res) => {
 app.get('/api/admin/analytics', authenticateToken, requireAdmin, async (req, res) => {
     try {
         const [revenue] = await pdb.query(
-            `SELECT DATE_FORMAT(Booking_Date, '%Y-%m-%d') AS day, COUNT(*) AS bookings, SUM(Total_Amount) AS revenue
+            `SELECT DATE_FORMAT(Booking_Date, '%Y-%m-%d') AS day, COUNT(CASE WHEN Booking_Status <> 'Cancelled' THEN 1 END) AS bookings,
+                    SUM(CASE WHEN Booking_Status = 'Cancelled' THEN Total_Amount - COALESCE(Refund_Amount, Total_Amount) ELSE Total_Amount END) AS revenue
              FROM Booking
-             WHERE Booking_Status <> 'Cancelled' AND Booking_Date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
+             WHERE Booking_Date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
              GROUP BY day ORDER BY day`
         );
         const [routes] = await pdb.query(
@@ -1466,7 +1471,7 @@ app.get('/api/admin/analytics', authenticateToken, requireAdmin, async (req, res
              ORDER BY f.Flight_Date, f.Flight_Number LIMIT 12`
         );
         const [[totals]] = await pdb.query(
-            `SELECT COALESCE(SUM(CASE WHEN Booking_Status <> 'Cancelled' THEN Total_Amount END), 0) AS revenue,
+            `SELECT COALESCE(SUM(CASE WHEN Booking_Status = 'Cancelled' THEN Total_Amount - COALESCE(Refund_Amount, Total_Amount) ELSE Total_Amount END), 0) AS revenue,
                     COUNT(CASE WHEN Booking_Status <> 'Cancelled' THEN 1 END) AS bookings,
                     COUNT(CASE WHEN Booking_Status = 'Cancelled' THEN 1 END) AS cancelled
              FROM Booking`

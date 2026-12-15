@@ -1,6 +1,7 @@
 // features.js – check-in, flight changes, price calendar, route map and admin flight tools.
 // Registered from server.js with the helpers it needs, so this file stays focused on the features.
 
+const { refundQuote } = require('./refunds');
 const { sendFlightChangeEmail, sendReminderEmail, isEmailConfigured } = require('./mailer');
 
 const CHECKIN_OPENS_HOURS = Number(process.env.CHECKIN_OPENS_HOURS) || 24;   // opens this long before departure
@@ -21,7 +22,7 @@ function registerFeatureRoutes(app, deps) {
     // Owner or admin may act on a booking; everyone else gets the same "not found".
     async function ownedBooking(db, bookingId, user, lock = false) {
         const [rows] = await db.query(
-            `SELECT b.BookingID, b.FlightID, b.Booking_Status, b.Checked_In, b.TicketTypeID, p.Email AS PassengerEmail,
+            `SELECT b.BookingID, b.FlightID, b.Booking_Status, b.Checked_In, b.TicketTypeID, b.Total_Amount, p.Email AS PassengerEmail,
                     f.Departure_Time, f.RouteID, fs.Status_Name AS Flight_Status
              FROM Booking b
              INNER JOIN Passenger p ON b.PassengerID = p.PassengerID
@@ -35,6 +36,15 @@ function registerFeatureRoutes(app, deps) {
         }
         return rows[0];
     }
+
+    // What cancelling this booking now would refund (shown before the user confirms)
+    app.get('/api/bookings/:bookingId/refund-quote', authenticateToken, wrap(async (req, res) => {
+        const bookingId = parseInt(req.params.bookingId, 10);
+        if (!Number.isInteger(bookingId)) throw new HttpError(400, 'Invalid booking ID');
+        const b = await ownedBooking(pdb, bookingId, req.user);
+        if (b.Booking_Status === 'Cancelled') throw new HttpError(400, 'Booking is already cancelled');
+        res.json({ total: Number(b.Total_Amount), ...refundQuote(b.Departure_Time, b.Total_Amount) });
+    }));
 
     // ==================== ONLINE CHECK-IN ====================
     app.put('/api/bookings/:bookingId/check-in', authenticateToken, wrap(async (req, res) => {
@@ -225,7 +235,7 @@ function registerFeatureRoutes(app, deps) {
             );
             const ids = rows.map((r) => r.BookingID);
             if (ids.length) {
-                await conn.query("UPDATE Booking SET Booking_Status = 'Cancelled' WHERE BookingID IN (?)", [ids]);
+                await conn.query("UPDATE Booking SET Booking_Status = 'Cancelled', Refund_Amount = Total_Amount WHERE BookingID IN (?)", [ids]);
                 await conn.query("UPDATE Payment SET Payment_Status = 'Refunded' WHERE BookingID IN (?)", [ids]);
                 await conn.query(
                     'UPDATE Flight_Seat SET Is_Booked = 0 WHERE FlightID = ? AND SeatID IN (SELECT SeatID FROM Booking_Seat WHERE BookingID IN (?))',
