@@ -220,6 +220,98 @@ function registerFeatureRoutes(app, deps) {
     }));
 
     // ---------------------------------------------------------------------------
+    // Seat upgrade: move to a higher class on the same flight and pay only the difference
+    // ---------------------------------------------------------------------------
+    async function upgradeContext(db, bookingId, user, lock) {
+        const b = await ownedBooking(db, bookingId, user, lock);
+        if (b.Booking_Status !== 'Confirmed') throw new HttpError(400, 'Only a confirmed booking can be upgraded');
+        if (new Date(b.Departure_Time) <= new Date()) throw new HttpError(400, 'This flight has already departed');
+        if (b.Flight_Status === 'Cancelled') throw new HttpError(400, 'This flight has been cancelled');
+        const [[row]] = await db.query(
+            `SELECT b.Discount_Amount, b.Total_Amount, f.AircraftID, tt.Base_Fare AS OldFare, tt.Type_Name AS OldClass
+             FROM Booking b INNER JOIN Flight f ON b.FlightID = f.FlightID INNER JOIN Ticket_Type tt ON b.TicketTypeID = tt.TicketTypeID
+             WHERE b.BookingID = ?`, [bookingId]);
+        return { b, ...row };
+    }
+
+    // What the upgrade costs: the same discount percentage the booking got applies to the new fare
+    function upgradePrice(ctx, newFare) {
+        const oldFare = Number(ctx.OldFare);
+        const pct = oldFare > 0 ? Number(ctx.Discount_Amount) / oldFare : 0;
+        const newDiscount = Math.round(Number(newFare) * pct * 100) / 100;
+        const diff = Math.round(((Number(newFare) - newDiscount) - (oldFare - Number(ctx.Discount_Amount))) * 100) / 100;
+        return { newDiscount, diff };
+    }
+
+    app.get('/api/bookings/:bookingId/upgrade-options', authenticateToken, wrap(async (req, res) => {
+        const bookingId = parseInt(req.params.bookingId, 10);
+        if (!Number.isInteger(bookingId)) throw new HttpError(400, 'Invalid booking ID');
+        const ctx = await upgradeContext(pdb, bookingId, req.user, false);
+        const [classes] = await pdb.query(
+            `SELECT tt.TicketTypeID, tt.Type_Name, tt.Base_Fare,
+                    (SELECT COUNT(*) FROM Seat s WHERE s.AircraftID = ? AND s.Seat_Class = tt.Type_Name
+                       AND NOT EXISTS (SELECT 1 FROM Flight_Seat fl WHERE fl.FlightID = ? AND fl.SeatID = s.SeatID AND fl.Is_Booked = 1)) AS Free_Seats
+             FROM Ticket_Type tt WHERE tt.Base_Fare > ? ORDER BY tt.Base_Fare`,
+            [ctx.AircraftID, ctx.b.FlightID, ctx.OldFare]
+        );
+        res.json({
+            current: ctx.OldClass,
+            options: classes.filter((c) => c.Free_Seats > 0).map((c) => ({
+                ticketTypeId: c.TicketTypeID, className: c.Type_Name, freeSeats: c.Free_Seats,
+                price: upgradePrice(ctx, c.Base_Fare).diff
+            }))
+        });
+    }));
+
+    app.put('/api/bookings/:bookingId/upgrade', authenticateToken, wrap(async (req, res) => {
+        const bookingId = parseInt(req.params.bookingId, 10);
+        const ticketTypeId = parseInt(req.body && req.body.ticketTypeId, 10);
+        if (!Number.isInteger(bookingId) || !Number.isInteger(ticketTypeId)) throw new HttpError(400, 'Invalid booking or class');
+
+        let conn;
+        try {
+            conn = await pdb.getConnection();
+            await conn.beginTransaction();
+            const ctx = await upgradeContext(conn, bookingId, req.user, true);
+            const [[target]] = await conn.query('SELECT Type_Name, Base_Fare FROM Ticket_Type WHERE TicketTypeID = ?', [ticketTypeId]);
+            if (!target) throw new HttpError(400, 'Unknown class');
+            if (Number(target.Base_Fare) <= Number(ctx.OldFare)) throw new HttpError(400, 'Pick a higher class than your current one');
+
+            const [cur] = await conn.query('SELECT SeatID FROM Booking_Seat WHERE BookingID = ?', [bookingId]);
+            if (cur.length === 0) throw new HttpError(400, 'This booking has no seat to move');
+
+            const [candidates] = await conn.query('SELECT SeatID, Seat_Number FROM Seat WHERE AircraftID = ? AND Seat_Class = ? ORDER BY SeatID', [ctx.AircraftID, target.Type_Name]);
+            let chosen = null;
+            for (const c of candidates) {
+                await conn.query('INSERT IGNORE INTO Flight_Seat (FlightID, SeatID, Is_Booked) VALUES (?, ?, 0)', [ctx.b.FlightID, c.SeatID]);
+                const [lock] = await conn.query('SELECT Is_Booked FROM Flight_Seat WHERE FlightID = ? AND SeatID = ? FOR UPDATE', [ctx.b.FlightID, c.SeatID]);
+                if (!lock[0].Is_Booked) { chosen = c; break; }
+            }
+            if (!chosen) throw new HttpError(409, `No ${target.Type_Name} seats are left on this flight`);
+
+            const { newDiscount, diff } = upgradePrice(ctx, target.Base_Fare);
+            await conn.query('UPDATE Flight_Seat SET Is_Booked = 1 WHERE FlightID = ? AND SeatID = ?', [ctx.b.FlightID, chosen.SeatID]);
+            await conn.query('UPDATE Flight_Seat SET Is_Booked = 0 WHERE FlightID = ? AND SeatID = ?', [ctx.b.FlightID, cur[0].SeatID]);
+            await conn.query('UPDATE Booking_Seat SET SeatID = ? WHERE BookingID = ?', [chosen.SeatID, bookingId]);
+            await conn.query(
+                'UPDATE Booking SET TicketTypeID = ?, Total_Amount = Total_Amount + ?, Discount_Amount = ? WHERE BookingID = ?',
+                [ticketTypeId, diff, newDiscount, bookingId]
+            );
+            // Demo payment: the difference is added to the booking's single payment record
+            await conn.query('UPDATE Payment SET Amount = Amount + ? WHERE BookingID = ?', [diff, bookingId]);
+            await conn.commit();
+
+            const [ticket] = await loadTickets(pdb, [bookingId]);
+            res.json({ message: `Upgraded to ${target.Type_Name}, seat ${chosen.Seat_Number}. $${diff.toFixed(2)} charged.`, booking: ticket });
+        } catch (err) {
+            if (conn) await conn.rollback().catch(() => {});
+            throw err;
+        } finally {
+            if (conn) conn.release();
+        }
+    }));
+
+    // ---------------------------------------------------------------------------
     // Flights: cancel everything on a flight, tell the passengers
     // ---------------------------------------------------------------------------
 

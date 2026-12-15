@@ -371,7 +371,7 @@
                             </p>
                         </div>
                         <div class="booking-actions">
-                            ${canCancel ? `<a class="btn-pass" href="../ticket/ticket.html?ids=${b.BookingID}">Boarding pass</a>${b.Booking_Status === 'Confirmed' && !Number(b.Checked_In) ? `<button class="btn-pass btn-change" type="button" onclick="changeBooking(${b.BookingID})">Change flight</button>` : ''}<button class="btn-cancel-booking" onclick="cancelBooking(${b.BookingID})">Cancel Booking</button>` : ''}
+                            ${canCancel ? `<a class="btn-pass" href="../ticket/ticket.html?ids=${b.BookingID}">Boarding pass</a>${b.Booking_Status === 'Confirmed' && !Number(b.Checked_In) ? `<button class="btn-pass btn-change" type="button" onclick="changeBooking(${b.BookingID})">Change flight</button><button class="btn-pass" type="button" onclick="upgradeBooking(${b.BookingID})">Upgrade</button>` : ''}<button class="btn-cancel-booking" onclick="cancelBooking(${b.BookingID})">Cancel Booking</button>` : ''}
                         </div>
                     </div>
                 `;
@@ -412,6 +412,43 @@
                             if (!r.ok) throw new Error(d.message || 'Could not change the flight');
                             toast(d.message, 'success'); closeChange(); loadMyBookings();
                         } catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Move here'; }
+                    });
+                    row.appendChild(b); list.appendChild(row);
+                });
+            } catch (err) { list.textContent = err.message; }
+        }
+
+        // ==================== UPGRADE ====================
+        async function upgradeBooking(bookingId) {
+            closeChange();
+            const overlay = document.createElement('div');
+            overlay.id = 'changeOverlay'; overlay.className = 'change-overlay';
+            overlay.innerHTML = '<div class="change-box" role="dialog" aria-modal="true" aria-labelledby="upTitle"><h3 id="upTitle">Upgrade your seat</h3><p class="ch-sub">Move to a higher class on the same flight and pay only the difference.</p><div id="chList" class="ch-list">Loading…</div><div class="ch-actions"><button type="button" class="btn-pass" id="chClose">Close</button></div></div>';
+            document.body.appendChild(overlay);
+            overlay.addEventListener('click', e => { if (e.target === overlay) closeChange(); });
+            overlay.querySelector('#chClose').addEventListener('click', closeChange);
+            const list = overlay.querySelector('#chList');
+            try {
+                const res = await fetch(`${API_BASE_URL}/bookings/${bookingId}/upgrade-options`, { headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Could not load upgrades');
+                if (!data.options.length) { list.textContent = `There is nothing above ${data.current} with free seats on this flight.`; return; }
+                list.innerHTML = '';
+                data.options.forEach(o => {
+                    const row = document.createElement('div'); row.className = 'ch-row';
+                    row.innerHTML = '<div><strong></strong><span></span></div>';
+                    row.querySelector('strong').textContent = o.className;
+                    row.querySelector('span').textContent = `+$${o.price.toFixed(2)} · ${o.freeSeats} seats left`;
+                    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-pass'; b.textContent = 'Upgrade';
+                    b.addEventListener('click', async () => {
+                        if (!await confirmDialog(`Upgrade to ${o.className} and pay $${o.price.toFixed(2)} more? You get a new seat in that cabin.`, { title: 'Confirm upgrade', confirmText: 'Pay and upgrade' })) return;
+                        b.disabled = true; b.textContent = 'Upgrading…';
+                        try {
+                            const r = await fetch(`${API_BASE_URL}/bookings/${bookingId}/upgrade`, { method: 'PUT', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ticketTypeId: o.ticketTypeId }) });
+                            const d = await r.json();
+                            if (!r.ok) throw new Error(d.message || 'Could not upgrade');
+                            toast(d.message, 'success'); closeChange(); loadMyBookings(); loadLoyalty();
+                        } catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Upgrade'; }
                     });
                     row.appendChild(b); list.appendChild(row);
                 });
