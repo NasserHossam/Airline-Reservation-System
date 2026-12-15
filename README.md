@@ -25,6 +25,12 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 - **Price calendar**: the search results show the fare for the 3 days either side of your date, click one to search it
 - **Live seat map**: seats other travellers take grey out within seconds, without reloading
 - **Route map** (`map/map.html`): every airport and route with upcoming flights on a world map, each route links to a prefilled search
+- **Refund rules**: cancelling yourself refunds 100% more than 72h before departure, 75% from 24-72h, 50% from 2-24h and nothing under 2h (`Backend/refunds.js`); the cancel dialog shows the amount first. A flight cancelled by the airline refunds everyone in full
+- **Seat upgrade**: move to a higher class on the same flight and pay only the difference
+- **Waitlist**: a full flight can be joined from the search results; the person who has waited longest is emailed when a seat frees up
+- **Loyalty tiers** (Bronze, Silver, Gold, Platinum): points are one per dollar spent on valid bookings, worked out from the bookings themselves, with a badge and progress bar on the profile and 3-8% off fares at higher tiers
+- **Promo codes** created by an admin (percent, expiry date, usage limit), entered on the payment page; loyalty and promo discounts together never exceed 30%
+- **Flight status page** (`status/status.html`): public, look up a flight number for gate, boarding time, delay and progress, plus a live board of the next departures
 - **Email reminders** about 24 hours before departure, and an email when a flight is cancelled or its time changes
 - Booking history for every traveller on the account, cancellation, and profile management with booking stats
 - Booking confirmation email sent to the account holder via SMTP (optional)
@@ -33,6 +39,7 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 - Role-protected admin panel
 - Create, update, and delete flights (changing a flight's aircraft rebuilds its seat map, and is blocked once the flight has bookings)
 - View all bookings and users
+- Create and manage **promo codes** (Promo codes tab)
 - Passenger list per flight (with extras and check-in status), **CSV export**, and a button that **cancels a whole flight**: its bookings are cancelled and refunded and the passengers are emailed. Moving a flight's time or marking it Delayed emails them too
 - Dashboard charts: revenue over 30 days, bookings per route, seats sold on upcoming flights
 
@@ -77,20 +84,21 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
 | Auth | `POST /api/signup`, `POST /api/login`, `POST /api/auth/verify-email`, `POST /api/auth/verification-status`, `POST /api/auth/resend-verification`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` |
 | Contact | `POST /api/contact` |
 | Profile | `GET /api/profile/:userId`, `PUT /api/profile/update`, `PUT /api/profile/change-password`, `GET /api/profile/stats/:userId` |
-| Flights | `GET /api/flights/search`, `GET /api/flights/prices` (price calendar), `GET /api/flights/:flightId/seats`, `GET /api/airports`, `GET /api/routes/map`, `GET /api/extras` |
+| Flights | `GET /api/flights/search`, `GET /api/flights/prices` (price calendar), `GET /api/flights/:flightId/seats`, `GET /api/airports`, `GET /api/routes/map`, `GET /api/extras`, `GET /api/flight-status?flight=MS100`, `GET /api/flight-status/board` |
 | Passengers | `POST /api/passengers/create`, `GET /api/passengers/mine`, `GET /api/passengers/by-email/:email` |
-| Bookings | `POST /api/bookings/create-batch` (several tickets, one payment), `POST /api/bookings/create`, `POST /api/bookings/tickets`, `GET /api/bookings/mine`, `GET /api/bookings/:bookingId/boarding-pass` (PDF), `GET /api/bookings/passenger/:passengerId`, `PUT /api/bookings/:bookingId/cancel`, `PUT /api/bookings/:bookingId/check-in`, `GET /api/bookings/:bookingId/alternatives`, `PUT /api/bookings/:bookingId/change` |
-| Admin | `/api/admin/flights`, `/api/admin/lookups`, `/api/admin/bookings`, `/api/admin/users`, `/api/admin/analytics`, `GET /api/admin/flights/:flightId/passengers` (`?format=csv`), `POST /api/admin/flights/:flightId/cancel` |
+| Bookings | `POST /api/bookings/create-batch` (several tickets, one payment), `POST /api/bookings/create`, `POST /api/bookings/tickets`, `GET /api/bookings/mine`, `GET /api/bookings/:bookingId/boarding-pass` (PDF), `GET /api/bookings/passenger/:passengerId`, `PUT /api/bookings/:bookingId/cancel`, `PUT /api/bookings/:bookingId/check-in`, `GET /api/bookings/:bookingId/alternatives`, `PUT /api/bookings/:bookingId/change`, `GET /api/bookings/:bookingId/refund-quote`, `GET /api/bookings/:bookingId/upgrade-options`, `PUT /api/bookings/:bookingId/upgrade` |
+| Perks | `GET /api/loyalty`, `POST /api/promo/validate`, `POST /api/waitlist`, `GET /api/waitlist/mine`, `DELETE /api/waitlist/:id` |
+| Admin | `/api/admin/flights`, `/api/admin/lookups`, `/api/admin/bookings`, `/api/admin/users`, `/api/admin/analytics`, `GET /api/admin/flights/:flightId/passengers` (`?format=csv`), `POST /api/admin/flights/:flightId/cancel`, `GET/POST /api/admin/promos`, `PUT /api/admin/promos/:id/toggle`, `DELETE /api/admin/promos/:id` |
 
 ## Project Structure
 
 ```
 .
-├── Backend/          # Express API (server.js, features.js, extras.js, schema.js, mailer.js, boardingPass.js)
+├── Backend/          # Express API (server.js, features.js, perks.js, loyalty.js, refunds.js, extras.js, schema.js, mailer.js, boardingPass.js)
 ├── Database/         # Project.sql (schema + data), Queries.sql
 ├── erd-mapping/      # ERD and relational mapping
 ├── admin/            # Admin panel
-├── Home/ Login/ Profile/ Passenger/ booking/ my-booking/ Payment/ ticket/ contact-us/ map/   # Frontend pages
+├── Home/ Login/ Profile/ Passenger/ booking/ my-booking/ Payment/ ticket/ contact-us/ map/ status/   # Frontend pages
 ├── shared/           # config.js (API base URL), theme.css, ui.js
 ├── img/ tools/       # world map for the route cards and the script that generates it
 ├── index.html        # landing page
