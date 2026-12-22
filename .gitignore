@@ -2,3 +2,6 @@ node_modules/
 .env
 *.log
 .claude/
+
+# machine-specific start commands
+*.local.ps1
