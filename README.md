@@ -40,6 +40,8 @@ A full-stack airline reservation system. Passengers can search flights, pick sea
 - Create, update, and delete flights (changing a flight's aircraft rebuilds its seat map, and is blocked once the flight has bookings)
 - View all bookings and users
 - Create and manage **promo codes** (Promo codes tab)
+- Add a flight that **repeats daily or weekly** (up to 60 at once; dates that already have that flight are skipped)
+- **Activity log** (Activity tab): which admin added, edited, cancelled or deleted what, and when
 - Passenger list per flight (with extras and check-in status), **CSV export**, and a button that **cancels a whole flight**: its bookings are cancelled and refunded and the passengers are emailed. Moving a flight's time or marking it Delayed emails them too
 - Dashboard charts: revenue over 30 days, bookings per route, seats sold on upcoming flights
 
@@ -88,13 +90,13 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
 | Passengers | `POST /api/passengers/create`, `GET /api/passengers/mine`, `GET /api/passengers/by-email/:email` |
 | Bookings | `POST /api/bookings/create-batch` (several tickets, one payment), `POST /api/bookings/create`, `POST /api/bookings/tickets`, `GET /api/bookings/mine`, `GET /api/bookings/:bookingId/boarding-pass` (PDF), `GET /api/bookings/passenger/:passengerId`, `PUT /api/bookings/:bookingId/cancel`, `PUT /api/bookings/:bookingId/check-in`, `GET /api/bookings/:bookingId/alternatives`, `PUT /api/bookings/:bookingId/change`, `GET /api/bookings/:bookingId/refund-quote`, `GET /api/bookings/:bookingId/upgrade-options`, `PUT /api/bookings/:bookingId/upgrade` |
 | Perks | `GET /api/loyalty`, `POST /api/promo/validate`, `POST /api/waitlist`, `GET /api/waitlist/mine`, `DELETE /api/waitlist/:id` |
-| Admin | `/api/admin/flights`, `/api/admin/lookups`, `/api/admin/bookings`, `/api/admin/users`, `/api/admin/analytics`, `GET /api/admin/flights/:flightId/passengers` (`?format=csv`), `POST /api/admin/flights/:flightId/cancel`, `GET/POST /api/admin/promos`, `PUT /api/admin/promos/:id/toggle`, `DELETE /api/admin/promos/:id` |
+| Admin | `/api/admin/flights`, `/api/admin/lookups`, `/api/admin/bookings`, `/api/admin/users`, `/api/admin/analytics`, `GET /api/admin/flights/:flightId/passengers` (`?format=csv`), `POST /api/admin/flights/:flightId/cancel`, `GET /api/admin/activity`, `GET/POST /api/admin/promos`, `PUT /api/admin/promos/:id/toggle`, `DELETE /api/admin/promos/:id` |
 
 ## Project Structure
 
 ```
 .
-├── Backend/          # Express API (server.js, features.js, perks.js, loyalty.js, refunds.js, extras.js, schema.js, mailer.js, boardingPass.js)
+├── Backend/          # Express API (server.js, features.js, perks.js, activity.js, repeat.js, loyalty.js, refunds.js, extras.js, schema.js, mailer.js, boardingPass.js; tests in test/)
 ├── Database/         # Project.sql (schema + data), Queries.sql
 ├── erd-mapping/      # ERD and relational mapping
 ├── admin/            # Admin panel
@@ -103,6 +105,7 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
 ├── img/ tools/       # world map for the route cards and the script that generates it
 ├── index.html        # landing page
 ├── dev-server.js     # tiny static server for local development
+├── start.bat / start.ps1  # start MySQL, the API and the website together (Windows)
 └── Airline Reservation System Final.pdf   # Project report
 ```
 
@@ -135,6 +138,25 @@ Constraints enforce data integrity, for example `UNIQUE (Flight_Number, Flight_D
    ```
 
 > The payment step is a **demo**: card details are checked in the browser only and no payment processor is contacted.
+
+## One-click start (Windows)
+
+After the setup above, double-click `start.bat` (or run `.\start.ps1`). It starts MySQL if needed, then the API and the website in minimised windows, and opens http://127.0.0.1:5500. Close a window to stop that server.
+
+If MySQL is not installed as a Windows service, put the command that starts it in `start-mysql.local.ps1` next to the script (git ignores it).
+
+## Tests
+
+```
+cd Backend
+npm test
+```
+
+The tests cover pricing, seat double-booking, ownership, refunds, promo codes, upgrades, repeating flights and the activity log. They start the real API against a throw-away database named `<DB_NAME>_test`, rebuilt from `Database/Project.sql` on every run, and send no email. Your own data is not touched. MySQL must be running, and your database user needs rights on the test database (run once as root):
+
+```sql
+GRANT ALL PRIVILEGES ON `airlines\_aid\_test`.* TO 'your_db_user'@'localhost';
+```
 
 ## Project Report
 The full design and implementation report is in `Airline Reservation System Final.pdf`.
