@@ -271,12 +271,13 @@
 
     <script src="../shared/config.js?v=20261210"></script>
     <script>
-        const user = JSON.parse(localStorage.getItem('user'));
+        const stored = JSON.parse(localStorage.getItem('user'));
+        const user = stored || { name: '' };   // logged out: we are about to leave the page
         const authToken = localStorage.getItem('token');
 
         // Guard: only logged-in Admins may view this page.
-        if (!user || !user.id || !authToken) {
-            window.location.href = '../Login/login.html';
+        if (!stored || !user.id || !authToken) {
+            window.location.replace('../Login/login.html');
         } else if (user.role !== 'Admin') {
             alert('Admin access required.');
             window.location.href = '../Home/home.html';

@@ -218,8 +218,10 @@
         const authToken = localStorage.getItem('token');
 
         // Check if user is logged in
-        if (!user || !user.id || !authToken) {
-            window.location.href = '../Login/login.html';
+        const signedIn = !!(user && user.id && authToken);
+        if (!signedIn) {
+            window.location.replace('../Login/login.html');
+            user = {};   // the script keeps running while the browser leaves; load nothing
         }
 
         if (user.role === 'Admin') {
@@ -313,7 +315,7 @@
         }
 
         // Load data on page load
-        loadUserProfile();
+        if (signedIn) loadUserProfile();
 
         // Loyalty tier and progress to the next one
         async function loadLoyalty() {
@@ -361,10 +363,12 @@
                 });
             } catch (e) { /* the card stays hidden */ }
         }
-        loadWaitlist();
-        loadLoyalty();
-        loadUserStats();
-        loadMyBookings();
+        if (signedIn) {
+            loadWaitlist();
+            loadLoyalty();
+            loadUserStats();
+            loadMyBookings();
+        }
 
         // ==================== MY BOOKINGS ====================
         // Bookings are tied to a PassengerID, not the UserID — a passenger
