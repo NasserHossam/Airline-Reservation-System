@@ -16,6 +16,7 @@ const { ensureSchema } = require('./schema');
 const { registerPerkRoutes } = require('./perks');
 const { refundQuote } = require('./refunds');
 const { occurrences } = require('./repeat');
+const { createActivityLogger, registerActivityRoutes } = require('./activity');
 const { loyaltyFor, checkPromo, redeemPromo, MAX_TOTAL_DISCOUNT } = require('./loyalty');
 const { registerFeatureRoutes, checkInWindow } = require('./features');
 const { BAGGAGE, MEALS, includedBaggage, priceExtras } = require('./extras');
@@ -97,6 +98,11 @@ class HttpError extends Error {
 
 const isAdmin = (user) => !!user && user.role === 'Admin';
 const sameEmail = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+
+const logAdmin = createActivityLogger(pdb);
+// An admin acting on somebody else's booking is logged; people managing their own are not.
+const logIfOnBehalf = (req, ownerEmail, action, details) =>
+    (isAdmin(req.user) && !sameEmail(ownerEmail, req.user.email) ? logAdmin(req, action, `${details} (${ownerEmail})`) : Promise.resolve());
 
 // JWT Secret Key
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -1367,6 +1373,7 @@ app.put('/api/bookings/:bookingId/cancel', authenticateToken, async (req, res) =
         await conn.query('UPDATE Payment SET Payment_Status = ? WHERE BookingID = ?', [refund.paymentStatus, bookingId]);
 
         await conn.commit();
+        await logIfOnBehalf(req, booking.PassengerEmail, 'Booking cancelled', `#${bookingId}, refund $${refund.amount.toFixed(2)}`);
         const note = refund.amount > 0 ? ` $${refund.amount.toFixed(2)} will be refunded.` : ' This ticket was not refundable.';
         if (app.locals.notifyWaitlist) app.locals.notifyWaitlist(booking.FlightID);
         res.status(200).json({ message: 'Booking cancelled.' + note, refund });
@@ -1625,6 +1632,7 @@ app.post('/api/admin/flights', authenticateToken, requireAdmin, async (req, res)
             throw new HttpError(409, series.length === 1 ? 'A flight with this number already exists on this date' : 'A flight with this number already exists on every one of those dates');
         }
         await conn.commit();
+        await logAdmin(req, 'Flight added', `${flightNumber} on ${series[0].flightDate}` + (flightIds.length > 1 ? `, ${flightIds.length} flights (${req.body.repeat})` : ''));
 
         let message = flightIds.length === 1 ? 'Flight created successfully' : `${flightIds.length} flights created`;
         if (skipped.length) message += `. Skipped ${skipped.length} date(s) that already had this flight: ${skipped.join(', ')}`;
@@ -1661,7 +1669,7 @@ app.put('/api/admin/flights/:flightId', authenticateToken, requireAdmin, async (
         await conn.beginTransaction();
 
         const [current] = await conn.query(
-            'SELECT f.AircraftID, f.Departure_Time, fs.Status_Name FROM Flight f INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID WHERE f.FlightID = ? FOR UPDATE',
+            'SELECT f.AircraftID, f.Departure_Time, f.Gate_Number, fs.Status_Name FROM Flight f INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID WHERE f.FlightID = ? FOR UPDATE',
             [flightId]
         );
         if (current.length === 0) throw new HttpError(404, 'Flight not found');
@@ -1704,6 +1712,15 @@ app.put('/api/admin/flights/:flightId', authenticateToken, requireAdmin, async (
                 oldStatus: current[0].Status_Name, newStatus: after.Status_Name
             });
         } catch (e) { console.error('Flight change follow-up failed:', e.message); }
+        const [[now]] = await pdb.query('SELECT f.Departure_Time, f.Gate_Number, fs.Status_Name FROM Flight f INNER JOIN Flight_Status fs ON f.FlightStatusID = fs.FlightStatusID WHERE f.FlightID = ?', [flightId]);
+        const when = (d) => new Date(d).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+        const changes = [];
+        if (current[0].Status_Name !== now.Status_Name) changes.push(`status ${current[0].Status_Name} → ${now.Status_Name}`);
+        if (when(current[0].Departure_Time) !== when(now.Departure_Time)) changes.push(`departure ${when(current[0].Departure_Time)} → ${when(now.Departure_Time)}`);
+        if ((current[0].Gate_Number || '') !== (now.Gate_Number || '')) changes.push(`gate ${current[0].Gate_Number || 'none'} → ${now.Gate_Number || 'none'}`);
+        if (aircraftChanged) changes.push('aircraft changed');
+        if (note.cancelled) changes.push(`${note.cancelled} booking(s) cancelled`);
+        await logAdmin(req, 'Flight edited', `${flightNumber}: ${changes.join(', ') || 'other details'}`);
         const extra = note.cancelled ? ` ${note.cancelled} booking(s) were cancelled and the passengers notified.` : (note.notified ? ` ${note.notified} booking(s) notified of the change.` : '');
         res.status(200).json({ message: 'Flight updated successfully.' + extra });
     } catch (err) {
@@ -1742,7 +1759,7 @@ app.delete('/api/admin/flights/:flightId', authenticateToken, requireAdmin, (req
         }
 
         const deleteQuery = 'DELETE FROM Flight WHERE FlightID = ?';
-        db.query(deleteQuery, [flightId], (err, result) => {
+        db.query("SELECT Flight_Number, DATE_FORMAT(Flight_Date, '%Y-%m-%d') AS day FROM Flight WHERE FlightID = ?", [flightId], (lookupErr, found) => db.query(deleteQuery, [flightId], (err, result) => {
             if (err) {
                 console.error('Admin delete flight error:', err);
                 return res.status(500).json({ message: 'Error deleting flight' });
@@ -1750,8 +1767,10 @@ app.delete('/api/admin/flights/:flightId', authenticateToken, requireAdmin, (req
             if (result.affectedRows === 0) {
                 return res.status(404).json({ message: 'Flight not found' });
             }
+            const gone = !lookupErr && found[0];
+            logAdmin(req, 'Flight deleted', gone ? `${gone.Flight_Number} on ${gone.day}` : `flight #${flightId}`);
             res.status(200).json({ message: 'Flight deleted successfully' });
-        });
+        }));
     });
 });
 
@@ -1836,8 +1855,9 @@ app.get('/api/test', (req, res) => {
 // Wraps an async route so a thrown HttpError or any failure reaches the error handler below
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-registerPerkRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, wrap });
-registerFeatureRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, isAdmin, sameEmail, loadTickets, wrap });
+registerPerkRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, wrap, logAdmin });
+registerActivityRoutes(app, { pdb, authenticateToken, requireAdmin, wrap });
+registerFeatureRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, isAdmin, sameEmail, loadTickets, wrap, logAdmin, logIfOnBehalf });
 
 // Extras price list (baggage and meals), used by the passenger and payment pages
 app.get('/api/extras', (req, res) => {

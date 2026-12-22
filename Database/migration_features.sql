@@ -51,3 +51,11 @@ CREATE TABLE IF NOT EXISTS Waitlist (
     Notified_At  DATETIME NULL,
     UNIQUE KEY uq_waitlist (Email, FlightID, TicketTypeID)
 );
+
+CREATE TABLE IF NOT EXISTS Admin_Log (
+    LogID       INT AUTO_INCREMENT PRIMARY KEY,
+    Admin_Email VARCHAR(100) NOT NULL,
+    Action      VARCHAR(40) NOT NULL,
+    Details     VARCHAR(500) NOT NULL,
+    Created_At  DATETIME DEFAULT CURRENT_TIMESTAMP
+);

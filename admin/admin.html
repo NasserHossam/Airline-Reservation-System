@@ -67,6 +67,7 @@
                 <button class="tab-btn active" data-tab="flights">Flights</button>
                 <button class="tab-btn" data-tab="bookings">Bookings</button>
                 <button class="tab-btn" data-tab="users">Users</button>
+                <button class="tab-btn" data-tab="activity">Activity</button>
                 <button class="tab-btn" data-tab="promos">Promo codes</button>
             </div>
 
@@ -139,6 +140,18 @@
                     <table>
                         <thead><tr><th>Code</th><th>Off</th><th>Expires</th><th>Used</th><th>Status</th><th>Actions</th></tr></thead>
                         <tbody id="promosTableBody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Activity Tab -->
+            <section id="tab-activity" class="tab-panel">
+                <div class="panel-header"><h2>Activity log</h2></div>
+                <p class="hint">The last 200 changes made by admins.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Details</th></tr></thead>
+                        <tbody id="activityTableBody"></tbody>
                     </table>
                 </div>
             </section>
@@ -764,6 +777,27 @@
                 tbody.innerHTML = '<tr><td colspan="6" class="empty-row">Could not load users.</td></tr>';
             }
         }
+
+        // ==================== ACTIVITY LOG ====================
+        async function loadActivity() {
+            const tbody = document.getElementById('activityTableBody');
+            try {
+                const res = await fetch(`${API_BASE_URL}/admin/activity`, { headers: authHeaders() });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message);
+                tbody.innerHTML = data.activity.length ? data.activity.map(a => `
+                    <tr>
+                        <td>${new Date(a.Created_At).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                        <td>${escapeHtml(a.Admin_Email)}</td>
+                        <td>${escapeHtml(a.Action)}</td>
+                        <td>${escapeHtml(a.Details)}</td>
+                    </tr>`).join('') : '<tr><td colspan="4" class="empty-row">Nothing has been changed yet.</td></tr>';
+            } catch (err) {
+                tbody.innerHTML = '<tr><td colspan="4" class="empty-row">Could not load the activity log.</td></tr>';
+            }
+        }
+        // Loaded each time the tab is opened, so it includes what was just done.
+        document.querySelector('.tab-btn[data-tab="activity"]').addEventListener('click', loadActivity);
 
         // ==================== INIT ====================
         loadStats();

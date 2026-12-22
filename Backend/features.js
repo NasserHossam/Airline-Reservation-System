@@ -17,7 +17,7 @@ function checkInWindow(departure) {
 }
 
 function registerFeatureRoutes(app, deps) {
-    const { pdb, authenticateToken, requireAdmin, HttpError, isAdmin, sameEmail, loadTickets, wrap } = deps;
+    const { pdb, authenticateToken, requireAdmin, HttpError, isAdmin, sameEmail, loadTickets, wrap, logAdmin, logIfOnBehalf } = deps;
 
     // Owner or admin may act on a booking; everyone else gets the same "not found".
     async function ownedBooking(db, bookingId, user, lock = false) {
@@ -64,6 +64,7 @@ function registerFeatureRoutes(app, deps) {
         if (now > closes) throw new HttpError(400, 'Check-in has closed for this flight');
 
         await pdb.query('UPDATE Booking SET Checked_In = 1, Checked_In_At = NOW() WHERE BookingID = ?', [bookingId]);
+        await logIfOnBehalf(req, b.PassengerEmail, 'Booking checked in', `#${bookingId}`);
         const [ticket] = await loadTickets(pdb, [bookingId]);
         res.json({ message: 'You are checked in. Have a good flight!', booking: ticket });
     }));
@@ -141,6 +142,7 @@ function registerFeatureRoutes(app, deps) {
             await conn.commit();
 
             const [ticket] = await loadTickets(pdb, [bookingId]);
+            await logIfOnBehalf(req, b.PassengerEmail, 'Booking moved', `#${bookingId} to ${ticket.Flight_Number}, seat ${chosen.Seat_Number}`);
             if (app.locals.notifyWaitlist) app.locals.notifyWaitlist(b.FlightID);
             res.json({ message: `Moved to ${ticket.Flight_Number}, seat ${chosen.Seat_Number}.`, booking: ticket });
         } catch (err) {
@@ -303,6 +305,7 @@ function registerFeatureRoutes(app, deps) {
             await conn.commit();
 
             const [ticket] = await loadTickets(pdb, [bookingId]);
+            await logIfOnBehalf(req, ctx.b.PassengerEmail, 'Booking upgraded', `#${bookingId} to ${target.Type_Name}, seat ${chosen.Seat_Number}`);
             if (app.locals.notifyWaitlist) app.locals.notifyWaitlist(ctx.b.FlightID);
             res.json({ message: `Upgraded to ${target.Type_Name}, seat ${chosen.Seat_Number}. $${diff.toFixed(2)} charged.`, booking: ticket });
         } catch (err) {
@@ -561,6 +564,8 @@ function registerFeatureRoutes(app, deps) {
         if (result.affectedRows === 0) throw new HttpError(404, 'Flight not found');
         const ids = await cancelBookingsOfFlight(flightId);
         notifyPassengers(ids, 'cancelled');
+        const [[flight]] = await pdb.query("SELECT Flight_Number, DATE_FORMAT(Flight_Date, '%Y-%m-%d') AS day FROM Flight WHERE FlightID = ?", [flightId]);
+        await logAdmin(req, 'Flight cancelled', `${flight.Flight_Number} on ${flight.day}, ${ids.length} booking(s) cancelled`);
         res.json({ message: ids.length ? `Flight cancelled. ${ids.length} booking(s) cancelled and passengers notified.` : 'Flight cancelled. It had no bookings.', cancelledBookings: ids.length });
     }));
 

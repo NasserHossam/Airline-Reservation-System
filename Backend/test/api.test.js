@@ -167,6 +167,21 @@ describe('booking, pricing and refunds', () => {
         assert.strictEqual((await api('POST', '/admin/flights', { token: admin, body })).status, 409);
     });
 
+    test('admin changes are logged, and only admins can read the log', async () => {
+        await departIn(240);
+        const booked = await ticket(alice, economy[13]);
+        await api('PUT', `/bookings/${booked.data.booking.BookingID}/cancel`, { token: admin });
+        const own = await ticket(alice, economy[14]);
+        await api('PUT', `/bookings/${own.data.booking.BookingID}/cancel`, { token: alice });
+        const log = await api('GET', '/admin/activity', { token: admin });
+        assert.strictEqual(log.status, 200, JSON.stringify(log.data));
+        const actions = log.data.activity.map((a) => a.Action);
+        assert.ok(actions.includes('Promo code created'));
+        assert.ok(actions.includes('Flight added'));
+        assert.strictEqual(actions.filter((a) => a === 'Booking cancelled').length, 1, 'only the admin\'s cancellation');
+        assert.strictEqual((await api('GET', '/admin/activity', { token: alice })).status, 403);
+    });
+
     test('admin pages are closed to ordinary users', async () => {
         assert.strictEqual((await api('GET', '/admin/bookings', { token: alice })).status, 403);
         assert.strictEqual((await api('GET', '/admin/bookings')).status, 401);

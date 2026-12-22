@@ -1,7 +1,7 @@
 // perks.js – routes for loyalty, promo codes and their admin screen.
 const { loyaltyFor, checkPromo, normaliseCode } = require('./loyalty');
 
-function registerPerkRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, wrap }) {
+function registerPerkRoutes(app, { pdb, authenticateToken, requireAdmin, HttpError, wrap, logAdmin }) {
     app.get('/api/loyalty', authenticateToken, wrap(async (req, res) => {
         res.json(await loyaltyFor(pdb, req.user.email));
     }));
@@ -40,18 +40,23 @@ function registerPerkRoutes(app, { pdb, authenticateToken, requireAdmin, HttpErr
             if (err.code === 'ER_DUP_ENTRY') throw new HttpError(409, 'That code already exists');
             throw err;
         }
+        await logAdmin(req, 'Promo code created', `${code}, ${percent}% off`);
         res.status(201).json({ message: `Code ${code} created` });
     }));
 
     app.put('/api/admin/promos/:id/toggle', authenticateToken, requireAdmin, wrap(async (req, res) => {
         const [r] = await pdb.query('UPDATE Promo_Code SET Active = 1 - Active WHERE PromoID = ?', [parseInt(req.params.id, 10)]);
         if (r.affectedRows === 0) throw new HttpError(404, 'Code not found');
+        const [[promo]] = await pdb.query('SELECT Code, Active FROM Promo_Code WHERE PromoID = ?', [parseInt(req.params.id, 10)]);
+        await logAdmin(req, 'Promo code switched', `${promo.Code} turned ${promo.Active ? 'on' : 'off'}`);
         res.json({ message: 'Updated' });
     }));
 
     app.delete('/api/admin/promos/:id', authenticateToken, requireAdmin, wrap(async (req, res) => {
+        const [[promo]] = await pdb.query('SELECT Code FROM Promo_Code WHERE PromoID = ?', [parseInt(req.params.id, 10)]);
         const [r] = await pdb.query('DELETE FROM Promo_Code WHERE PromoID = ?', [parseInt(req.params.id, 10)]);
         if (r.affectedRows === 0) throw new HttpError(404, 'Code not found');
+        await logAdmin(req, 'Promo code deleted', promo.Code);
         res.json({ message: 'Deleted' });
     }));
 }
