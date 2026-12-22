@@ -15,6 +15,7 @@ const { buildBoardingPassPdf, ticketQrDataUrl } = require('./boardingPass');
 const { ensureSchema } = require('./schema');
 const { registerPerkRoutes } = require('./perks');
 const { refundQuote } = require('./refunds');
+const { occurrences } = require('./repeat');
 const { loyaltyFor, checkPromo, redeemPromo, MAX_TOTAL_DISCOUNT } = require('./loyalty');
 const { registerFeatureRoutes, checkInWindow } = require('./features');
 const { BAGGAGE, MEALS, includedBaggage, priceExtras } = require('./extras');
@@ -1581,48 +1582,61 @@ function validateFlightBody(b) {
 }
 
 // ==================== ADMIN: CREATE FLIGHT ====================
-app.post('/api/admin/flights', authenticateToken, requireAdmin, (req, res) => {
-    const {
-        flightNumber, routeId, aircraftId, departureTime,
-        arrivalTime, flightDate, flightStatusId, gateNumber
-    } = req.body;
+// One flight, or a daily/weekly series (repeat + count). Dates that already have a flight with
+// this number are skipped; everything else is created together with its seat map.
+app.post('/api/admin/flights', authenticateToken, requireAdmin, async (req, res) => {
+    const { flightNumber, routeId, aircraftId, flightStatusId, gateNumber } = req.body;
 
     const validationError = validateFlightBody(req.body);
     if (validationError) {
         return res.status(400).json({ message: validationError });
     }
+    let series;
+    try {
+        series = occurrences(req.body);
+    } catch (err) {
+        return res.status(400).json({ message: err.message });
+    }
 
-    const insertQuery = `
-        INSERT INTO Flight (Flight_Number, RouteID, AircraftID, Departure_Time, Arrival_Time, Flight_Date, FlightStatusID, Gate_Number)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-
-    db.query(insertQuery, [flightNumber, routeId, aircraftId, departureTime, arrivalTime, flightDate, flightStatusId, gateNumber || null], (err, result) => {
-        if (err) {
-            console.error('Admin create flight error:', err);
-            if (err.code === 'ER_DUP_ENTRY') {
-                return res.status(409).json({ message: 'A flight with this number already exists on this date' });
+    let conn;
+    try {
+        conn = await pdb.getConnection();
+        await conn.beginTransaction();
+        const flightIds = [];
+        const skipped = [];
+        for (const f of series) {
+            let result;
+            try {
+                [result] = await conn.query(
+                    `INSERT INTO Flight (Flight_Number, RouteID, AircraftID, Departure_Time, Arrival_Time, Flight_Date, FlightStatusID, Gate_Number)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [flightNumber, routeId, aircraftId, f.departureTime, f.arrivalTime, f.flightDate, flightStatusId, gateNumber || null]
+                );
+            } catch (err) {
+                if (err.code !== 'ER_DUP_ENTRY') throw err;
+                skipped.push(f.flightDate);
+                continue;
             }
-            return res.status(500).json({ message: 'Error creating flight' });
+            // Every seat of the aircraft, so the seat map is complete from the start.
+            await conn.query('INSERT INTO Flight_Seat (FlightID, SeatID, Is_Booked) SELECT ?, SeatID, 0 FROM Seat WHERE AircraftID = ?', [result.insertId, aircraftId]);
+            flightIds.push(result.insertId);
         }
+        if (flightIds.length === 0) {
+            throw new HttpError(409, series.length === 1 ? 'A flight with this number already exists on this date' : 'A flight with this number already exists on every one of those dates');
+        }
+        await conn.commit();
 
-        const flightId = result.insertId;
-
-        // Pre-populate Flight_Seat rows for every seat on the assigned aircraft,
-        // so the seat map is fully available as soon as the flight is created.
-        const seedSeatsQuery = `
-            INSERT INTO Flight_Seat (FlightID, SeatID, Is_Booked)
-            SELECT ?, SeatID, 0 FROM Seat WHERE AircraftID = ?
-        `;
-        db.query(seedSeatsQuery, [flightId, aircraftId], (err) => {
-            if (err) {
-                console.error('Error seeding flight seats:', err);
-                // Flight was created; seat seeding failure is non-fatal, seats
-                // will be lazily created on first booking attempt as a fallback.
-            }
-            res.status(201).json({ message: 'Flight created successfully', flightId });
-        });
-    });
+        let message = flightIds.length === 1 ? 'Flight created successfully' : `${flightIds.length} flights created`;
+        if (skipped.length) message += `. Skipped ${skipped.length} date(s) that already had this flight: ${skipped.join(', ')}`;
+        res.status(201).json({ message, flightId: flightIds[0], flightIds, skipped });
+    } catch (err) {
+        if (conn) await conn.rollback().catch(() => {});
+        if (err instanceof HttpError) return res.status(err.status).json({ message: err.message });
+        console.error('Admin create flight error:', err);
+        res.status(500).json({ message: 'Error creating flight' });
+    } finally {
+        if (conn) conn.release();
+    }
 });
 
 // ==================== ADMIN: UPDATE FLIGHT ====================

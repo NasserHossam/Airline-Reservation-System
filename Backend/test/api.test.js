@@ -150,6 +150,23 @@ describe('booking, pricing and refunds', () => {
         assert.strictEqual(await bookedSeats(economy[12]), 0);
     });
 
+    test('a repeating flight creates a series with seats and skips dates already taken', async () => {
+        const [[src]] = await ctx.db.query('SELECT RouteID, AircraftID, FlightStatusID FROM Flight WHERE FlightID = ?', [flightId]);
+        const body = {
+            flightNumber: 'RP900', routeId: src.RouteID, aircraftId: src.AircraftID, flightStatusId: src.FlightStatusID,
+            flightDate: '2031-03-01', departureTime: '2031-03-01T08:00', arrivalTime: '2031-03-01T10:00', repeat: 'daily', count: 3
+        };
+        const first = await api('POST', '/admin/flights', { token: admin, body });
+        assert.strictEqual(first.status, 201, JSON.stringify(first.data));
+        assert.strictEqual(first.data.flightIds.length, 3);
+        const [[seats]] = await ctx.db.query('SELECT COUNT(*) AS n FROM Flight_Seat WHERE FlightID = ?', [first.data.flightIds[2]]);
+        assert.ok(seats.n > 0);
+        const again = await api('POST', '/admin/flights', { token: admin, body: { ...body, count: 4 } });
+        assert.strictEqual(again.data.flightIds.length, 1);
+        assert.strictEqual(again.data.skipped.length, 3);
+        assert.strictEqual((await api('POST', '/admin/flights', { token: admin, body })).status, 409);
+    });
+
     test('admin pages are closed to ordinary users', async () => {
         assert.strictEqual((await api('GET', '/admin/bookings', { token: alice })).status, 403);
         assert.strictEqual((await api('GET', '/admin/bookings')).status, 401);

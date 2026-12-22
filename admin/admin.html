@@ -234,6 +234,20 @@
                     <label>Status</label>
                     <select id="flightStatusId" required></select>
                 </div>
+                <div class="form-row two-col" id="repeatRow">
+                    <div>
+                        <label for="repeatEvery">Repeat</label>
+                        <select id="repeatEvery">
+                            <option value="none">Does not repeat</option>
+                            <option value="daily">Every day</option>
+                            <option value="weekly">Every week</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="repeatCount">Number of flights</label>
+                        <input type="number" id="repeatCount" min="2" max="60" value="4" disabled>
+                    </div>
+                </div>
                 <div class="modal-actions">
                     <button type="button" class="btn btn-secondary" id="flightModalCancel">Cancel</button>
                     <button type="submit" class="btn btn-primary" id="flightModalSubmit">Save Flight</button>
@@ -510,8 +524,15 @@
         const flightModalOverlay = document.getElementById('flightModalOverlay');
         const flightForm = document.getElementById('flightForm');
 
+        // Repeating is only offered when adding; editing changes one flight.
+        const repeatEvery = document.getElementById('repeatEvery');
+        const repeatCount = document.getElementById('repeatCount');
+        repeatEvery.addEventListener('change', () => { repeatCount.disabled = repeatEvery.value === 'none'; });
+
         function openAddFlight() {
             flightForm.reset();
+            repeatCount.disabled = true;
+            document.getElementById('repeatRow').style.display = '';
             document.getElementById('flightId').value = '';
             document.getElementById('flightModalTitle').textContent = 'Add Flight';
             document.getElementById('flightModalSubmit').textContent = 'Save Flight';
@@ -523,6 +544,9 @@
             const flight = flights.find(f => f.FlightID === flightId);
             if (!flight) return;
 
+            document.getElementById('repeatRow').style.display = 'none';
+            repeatEvery.value = 'none';
+            repeatCount.disabled = true;
             document.getElementById('flightId').value = flight.FlightID;
             document.getElementById('flightNumber').value = flight.Flight_Number;
             document.getElementById('routeId').value = flight.RouteID;
@@ -565,7 +589,9 @@
                 gateNumber: document.getElementById('gateNumber').value.trim(),
                 departureTime: document.getElementById('departureTime').value,
                 arrivalTime: document.getElementById('arrivalTime').value,
-                flightStatusId: document.getElementById('flightStatusId').value
+                flightStatusId: document.getElementById('flightStatusId').value,
+                repeat: repeatEvery.value,
+                count: Number(repeatCount.value)
             };
 
             const isEdit = !!flightId;
@@ -582,6 +608,7 @@
 
                 if (res.ok) {
                     closeFlightModal();
+                    toast(data.message, 'success');
                     loadFlights();
                     loadStats();
                     loadCharts();
